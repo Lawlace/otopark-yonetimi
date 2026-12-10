@@ -5,13 +5,13 @@
   değiştirin; rozet testlerinizin son durumunu gösterir.
 -->
 
-# <Proje adı>
+# Otopark Yönetim Sistemi
 
 ![Testler](https://github.com/<kullanici>/<repo>/actions/workflows/test.yml/badge.svg)
 
-<İki üç cümle: bu uygulama ne yapar, kimin işine yarar?>
+Otopark yönetimini dijitale taşıyarak otopark yönetimini kolaylaştırır.
 
-**Alan:** <seçtiğiniz alan> · **Geliştiren:** <adınız ya da GitHub kullanıcı adınız>
+**Geliştiren:** <Uğur Doğan>
 
 İleri Programlama I (C# · .NET 10) dersinin dönem projesi olarak geliştirildi.
 
