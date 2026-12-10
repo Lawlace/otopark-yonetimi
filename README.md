@@ -26,10 +26,10 @@ dotnet test
 
 | Proje | Sorumluluk |
 | ----- | ---------- |
-| `src/Cekirdek` | Alan kayıtları (`ParkYeri`, `Bilet`, `DolulukOzeti`), ayarlar (`OtoparkAyarlari`), `IDepo<T>`, `Sonuc<T>` ve iş kuralı servisleri (`ParkYeriServisi`) |
+| `src/Cekirdek` | Alan kayıtları (`ParkYeri`, `Bilet`, `DolulukOzeti`, `GunlukCiroOzeti`, `KapasiteDolduOlayi`), ayarlar (`OtoparkAyarlari`), `IDepo<T>`, `Sonuc<T>` ve iş kuralı servisleri (`ParkYeriServisi`, `BiletServisi`, `UcretlendirmeServisi`) |
 | `src/Altyapi` | JSON dosya deposu (`JsonDepo<T>`) ve depo ayarları (`DepoAyarlari`) |
-| `src/Uygulama` | Konsol menüsü (`Menu`), DI kayıtları (`Program.cs`) ve `appsettings.json` |
-| `tests/Testler` | xUnit birim testleri (`SahteDepo<T>`, `ParkYeriServisiTestleri`, `SonucTestleri`, `JsonDepoTestleri`) |
+| `src/Uygulama` | Konsol menüsü (`Menu`, `KapasiteDoldu` olay aboneliği), DI kayıtları (`Program.cs`) ve `appsettings.json` |
+| `tests/Testler` | xUnit testleri (`SahteDepo<T>`, `SahteSaat`, `ParkYeriServisiTestleri`, `UcretlendirmeServisiTestleri`, `BiletServisiTestleri`, `SonucTestleri`, `JsonDepoTestleri`) |
 
 ### Hata Yönetimi Yaklaşımı
 

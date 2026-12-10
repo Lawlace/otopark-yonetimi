@@ -23,8 +23,11 @@ builder.Logging.AddSimpleConsole(o => o.SingleLine = true);
 
 builder.Services.Configure<DepoAyarlari>(builder.Configuration.GetSection("Depo"));
 builder.Services.Configure<OtoparkAyarlari>(builder.Configuration.GetSection("Otopark"));
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(typeof(IDepo<>), typeof(JsonDepo<>));
 builder.Services.AddSingleton<ParkYeriServisi>();
+builder.Services.AddSingleton<UcretlendirmeServisi>();
+builder.Services.AddSingleton<BiletServisi>();
 builder.Services.AddSingleton<Menu>();
 
 using var host = builder.Build();
