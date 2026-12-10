@@ -1,0 +1,136 @@
+using Cekirdek;
+using Cekirdek.Modeller;
+using Cekirdek.Servisler;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+
+namespace Testler;
+
+public class ParkYeriServisiTestleri
+{
+    private static ParkYeriServisi ServisOlustur(
+        IEnumerable<ParkYeri>? baslangic = null,
+        OtoparkAyarlari? ayarlar = null)
+    {
+        var depo = new SahteDepo<ParkYeri>(baslangic);
+        var secenekler = Options.Create(ayarlar ?? new OtoparkAyarlari());
+        return new ParkYeriServisi(depo, secenekler, NullLogger<ParkYeriServisi>.Instance);
+    }
+
+    [Fact]
+    public async Task Gecerli_park_yeri_eklendiginde_varsayilan_sube_ve_bolge_ile_kaydedilir()
+    {
+        ParkYeriServisi servis = ServisOlustur();
+
+        Sonuc<ParkYeri> sonuc = await servis.ParkYeriEkleAsync("a-01", ParkYeriTipi.Standart);
+
+        var basarili = Assert.IsType<Basarili<ParkYeri>>(sonuc);
+        Assert.Equal("SUBE-01", basarili.Deger.SubeKodu);
+        Assert.Equal("Zemin Kat", basarili.Deger.BolgeAdi);
+        Assert.Equal("A-01", basarili.Deger.YerNumarasi);
+        Assert.False(basarili.Deger.DoluMu);
+    }
+
+    [Fact]
+    public async Task Ayni_sube_ve_bolgede_mukerrer_park_yeri_eklemek_hatali_doner()
+    {
+        ParkYeriServisi servis = ServisOlustur();
+        _ = await servis.ParkYeriEkleAsync("A-01", ParkYeriTipi.Standart);
+
+        Sonuc<ParkYeri> ikinci = await servis.ParkYeriEkleAsync("a-01", ParkYeriTipi.Vip);
+
+        var hatali = Assert.IsType<Hatali<ParkYeri>>(ikinci);
+        Assert.Contains("zaten kayıtlı", hatali.Neden, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task Bos_yer_numarasi_ile_park_yeri_eklemek_istisna_firlatir(string gecersizNumara)
+    {
+        ParkYeriServisi servis = ServisOlustur();
+
+        await Assert.ThrowsAsync<ArgumentException>(() =>
+            servis.ParkYeriEkleAsync(gecersizNumara, ParkYeriTipi.Standart));
+    }
+
+    [Fact]
+    public async Task Varsayilan_otopark_bos_depoda_on_yer_olusturur_ve_ikinci_cagrida_hatali_doner()
+    {
+        ParkYeriServisi servis = ServisOlustur();
+
+        Sonuc<int> ilk = await servis.VarsayilanOtoparkiHazirlaAsync();
+        Sonuc<int> ikinci = await servis.VarsayilanOtoparkiHazirlaAsync();
+
+        var basarili = Assert.IsType<Basarili<int>>(ilk);
+        Assert.Equal(10, basarili.Deger);
+        Assert.IsType<Hatali<int>>(ikinci);
+    }
+
+    [Fact]
+    public async Task Elektrikli_arac_icin_once_elektrikli_yer_secilir_doluysa_standart_yere_dusulur()
+    {
+        List<ParkYeri> yerler =
+        [
+            new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-01", ParkYeriTipi.Standart, false),
+            new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "EV-01", ParkYeriTipi.Elektrikli, false),
+        ];
+        ParkYeriServisi servis = ServisOlustur(yerler);
+
+        Sonuc<ParkYeri> ilkSecim = await servis.UygunYerBulAsync(AracTipi.Elektrikli);
+        var ilkYer = Assert.IsType<Basarili<ParkYeri>>(ilkSecim).Deger;
+        Assert.Equal("EV-01", ilkYer.YerNumarasi);
+
+        List<ParkYeri> evDoluYerler =
+        [
+            yerler[0],
+            yerler[1] with { DoluMu = true },
+        ];
+        ParkYeriServisi evDoluServis = ServisOlustur(evDoluYerler);
+
+        Sonuc<ParkYeri> yedekSecim = await evDoluServis.UygunYerBulAsync(AracTipi.Elektrikli);
+        var yedekYer = Assert.IsType<Basarili<ParkYeri>>(yedekSecim).Deger;
+        Assert.Equal("A-01", yedekYer.YerNumarasi);
+    }
+
+    [Fact]
+    public async Task Tum_uygun_yerler_doluysa_uygun_yer_bul_hatali_doner()
+    {
+        List<ParkYeri> yerler =
+        [
+            new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "E-01", ParkYeriTipi.Engelli, false),
+            new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-01", ParkYeriTipi.Standart, true),
+        ];
+        ParkYeriServisi servis = ServisOlustur(yerler);
+
+        Sonuc<ParkYeri> sonuc = await servis.UygunYerBulAsync(AracTipi.Otomobil);
+
+        Assert.IsType<Hatali<ParkYeri>>(sonuc);
+    }
+
+    [Fact]
+    public async Task Doluluk_durumu_bos_ve_kismi_dolu_otoparkta_dogru_hesaplanir()
+    {
+        ParkYeriServisi bosServis = ServisOlustur();
+        DolulukOzeti bosOzet = await bosServis.DolulukDurumuGetirAsync();
+        Assert.Equal(0, bosOzet.ToplamYer);
+        Assert.Equal(0d, bosOzet.DolulukOrani);
+
+        List<ParkYeri> yerler =
+        [
+            new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-01", ParkYeriTipi.Standart, true),
+            new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-02", ParkYeriTipi.Standart, false),
+            new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "EV-01", ParkYeriTipi.Elektrikli, true),
+            new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "V-01", ParkYeriTipi.Vip, false),
+        ];
+        ParkYeriServisi doluServis = ServisOlustur(yerler);
+
+        DolulukOzeti ozet = await doluServis.DolulukDurumuGetirAsync();
+
+        Assert.Equal(4, ozet.ToplamYer);
+        Assert.Equal(2, ozet.DoluYer);
+        Assert.Equal(2, ozet.BosYer);
+        Assert.Equal(50.0d, ozet.DolulukOrani);
+        Assert.Equal(3, ozet.TipDagilimi.Count);
+    }
+}

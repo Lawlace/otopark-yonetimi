@@ -5,17 +5,10 @@ Bu projede yapay zekâ araçlarını kullanmanız serbesttir. Bu dosya, onları
 ettiniz, neyi düzelttiniz ya da reddettiniz ve doğru olduğundan nasıl emin
 oldunuz.
 
-İyi bir kayıt kısa ve dürüsttür. "Hepsini yapay zekâ yazdı, çalıştı" bir
-kayıt değildir; "testim kırıldı, nedeni şuydu, şöyle düzelttim" bir
-kayıttır. **Reddettiğiniz ya da düzelttiğiniz öneriler, kabul ettiklerinizden
-daha değerlidir.**
-
-Her önemli adımda (yeni bir servis, bir hata, bir tasarım kararı) tabloya
-bir satır ekleyin. Commit'lerinizle aynı gün yazın; sonradan hatırlamak zordur.
-
 | Tarih | Araç | Ne istedim | Ne aldım | Ne yaptım: kabul / düzelttim / reddettim, neden | Nasıl doğruladım |
 | ----- | ---- | ---------- | -------- | ----------------------------------------------- | ---------------- |
-| <gg.aa> | <araç adı> | <kısa özet> | <kısa özet> | <kısa açıklama> | <test, çalıştırma, belge> |
+| 10.12 | Antigravity | Mimari tasarım dokümanına ve SD329 şablonuna uygun çekirdek otopark modelleri (`ParkYeri`, `Bilet`, `OtoparkAyarlari`) ve `ParkYeriServisi` tasarımı | İlk öneride 5 ayrı İngilizce proje ve doğrudan PostgreSQL bağlantısı önerildi; ardından SD329 şablonunun 4 projesine (`Cekirdek`, `Altyapi`, `Uygulama`, `Testler`) ve `IDepo<T>` / `Sonuc<T>` yapısına uygun servis ve kayıtlar oluşturuldu | Şablon proje adlarını değiştirme önerisini **reddettim** (kılavuz proje adlarının korunmasını istiyor); `ParkYeriServisi` içindeki desen eşleme (`switch`), `OtoparkAyarlari` (`IOptions`), `ILogger` ve `CancellationToken` yapısını **kabul ettim** | `dotnet build` (0 uyarı, 0 hata) ve `dotnet test` (13/13 test geçti) |
+| 10.12 | Antigravity | `ParkYeriServisi` için dosya sistemine yazmayan birim testleri (`SahteDepo<T>` ve `ParkYeriServisiTestleri`) | Bellekte çalışan `SahteDepo<T>` ve boş, mükerrer, geçersiz girdi, araç-yer uyumluluk önceliği ve doluluk hesaplama testleri | Testlerin `JsonDepo` yerine bellekteki sahte depo ile çalışmasını **kabul ettim**; `[Theory]` ile boş/boşluklu plaka/yer numarası sınır durumlarını kapsadığını kontrol ettim | `dotnet test --no-build --nologo` çıktısında 8 yeni test senaryosu dahil toplam 13 test yeşil geçti |
 
 ## Değişiklik isteği
 

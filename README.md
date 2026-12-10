@@ -1,17 +1,10 @@
-<!--
-  BU DOSYA BİR TASLAKTIR. Köşeli parantez < > içindeki her yeri kendi
-  projenize göre doldurun, bu yorum bloğunu silin.
-  Rozetteki <kullanici> ve <repo> kısımlarını kendi GitHub adresinizle
-  değiştirin; rozet testlerinizin son durumunu gösterir.
--->
-
 # Otopark Yönetim Sistemi
 
-![Testler](https://github.com/<kullanici>/<repo>/actions/workflows/test.yml/badge.svg)
+![Testler](https://github.com/Lawlace/otopark-yonetimi/actions/workflows/test.yml/badge.svg)
 
-Otopark yönetimini dijitale taşıyarak otopark yönetimini kolaylaştırır.
+Küçük, orta ve büyük ölçekli işletmeler için hiyerarşik veri modeli (`Şube → Bölge → Park Yeri`) ve yapılandırılabilir ayarlar (`appsettings.json`) üzerine kurulu, katmanlı C# konsol tabanlı otopark yönetim uygulaması.
 
-**Geliştiren:** <Uğur Doğan>
+**Geliştiren:** Uğur Doğan
 
 İleri Programlama I (C# · .NET 10) dersinin dönem projesi olarak geliştirildi.
 
@@ -19,36 +12,30 @@ Otopark yönetimini dijitale taşıyarak otopark yönetimini kolaylaştırır.
 
 .NET 10 SDK gerekir (`dotnet --version`).
 
-```
+```bash
 dotnet run --project src/Uygulama
 ```
 
 Testler:
 
-```
+```bash
 dotnet test
-```
-
-## Örnek kullanım
-
-<Uygulamanın bir çalıştırmasının konsol çıktısını buraya yapıştırın.>
-
-```
-<konsol çıktısı>
 ```
 
 ## Mimari
 
 | Proje | Sorumluluk |
 | ----- | ---------- |
-| `src/Cekirdek` | <Kayıtlarınız, servisleriniz, olaylarınız> |
-| `src/Altyapi` | JSON dosya deposu <ve eklediğiniz başka şeyler> |
-| `src/Uygulama` | Konsol menüsü, DI kayıtları, `appsettings.json` |
-| `tests/Testler` | xUnit testleri |
+| `src/Cekirdek` | Alan kayıtları (`ParkYeri`, `Bilet`, `DolulukOzeti`), ayarlar (`OtoparkAyarlari`), `IDepo<T>`, `Sonuc<T>` ve iş kuralı servisleri (`ParkYeriServisi`) |
+| `src/Altyapi` | JSON dosya deposu (`JsonDepo<T>`) ve depo ayarları (`DepoAyarlari`) |
+| `src/Uygulama` | Konsol menüsü (`Menu`), DI kayıtları (`Program.cs`) ve `appsettings.json` |
+| `tests/Testler` | xUnit birim testleri (`SahteDepo<T>`, `ParkYeriServisiTestleri`, `SonucTestleri`, `JsonDepoTestleri`) |
 
-<Bir iki paragraf: hangi servis neyi yapıyor, başarısızlıkları nasıl
-ele aldınız (istisna, Try kalıbı, Sonuc<T>), neden?>
+### Hata Yönetimi Yaklaşımı
+
+- **Geçersiz argümanlar** (boş park yeri numarası, tanımsız enum değeri) servis girişinde koruma cümleleriyle (`ArgumentException`, `ArgumentOutOfRangeException`) yakalanır.
+- **Olağan iş başarısızlıkları** (mükerrer park yeri, uygun boş yer bulunamaması, zaten başlatılmış varsayılan otopark) istisna yerine `Sonuc<T>` (`Basarili<T>` / `Hatali<T>`) ile döndürülür ve menüde desen eşleme ile kullanıcıya gösterilir.
 
 ## Yapay zekâ kullanımı
 
-Bu projede yapay zekâ araçlarını nasıl kullandığım [`YAPAY-ZEKA.md`](YAPAY-ZEKA.md) dosyasında.
+Bu projede yapay zekâ araçlarını nasıl kullandığım [`YAPAY-ZEKA.md`](YAPAY-ZEKA.md) dosyasında belgelenmiştir.
