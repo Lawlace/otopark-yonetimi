@@ -8,6 +8,7 @@ namespace Uygulama;
 public sealed class Menu(
     ParkYeriServisi parkYerleri,
     BiletServisi biletler,
+    OdemeServisi odemeler,
     TimeProvider saat,
     ILogger<Menu> gunluk)
 {
@@ -27,9 +28,11 @@ public sealed class Menu(
                 Console.WriteLine("3) Doluluk durumunu görüntüle");
                 Console.WriteLine("4) Tüm park yerlerini listele");
                 Console.WriteLine("5) Araç girişi yap (Check-In)");
-                Console.WriteLine("6) Araç çıkışı yap (Check-Out)");
+                Console.WriteLine("6) Araç çıkışı yap (Check-Out / Kayıp Bilet)");
                 Console.WriteLine("7) Aktif biletleri listele");
                 Console.WriteLine("8) Günlük ciro raporu");
+                Console.WriteLine("9) Ödeme iadesi yap (Makbuz No)");
+                Console.WriteLine("10) Ödeme yöntemine göre günlük rapor");
                 Console.WriteLine("0) Çıkış");
                 Console.Write("Seçiminiz: ");
 
@@ -62,6 +65,12 @@ public sealed class Menu(
                         break;
                     case "8":
                         await GunlukCiroRaporuGosterAsync(iptal);
+                        break;
+                    case "9":
+                        await OdemeIadesiYapAsync(iptal);
+                        break;
+                    case "10":
+                        await OdemeYontemiRaporuGosterAsync(iptal);
                         break;
                     default:
                         Console.WriteLine("Geçersiz seçim.");
@@ -202,10 +211,31 @@ public sealed class Menu(
             return;
         }
 
-        Sonuc<CikisMakbuzu> sonuc = await biletler.CikisYapAsync(plaka, iptal: iptal);
+        Console.WriteLine("Ödeme yöntemi: 1) Nakit  2) Kredi Kartı  3) HGS/OGS  4) Abonelik");
+        Console.Write("Yöntem seçimi: ");
+        string? yontemGirdisi = Console.ReadLine();
+
+        if (!int.TryParse(yontemGirdisi, out int yontemDegeri) || !Enum.IsDefined((OdemeYontemi)yontemDegeri))
+        {
+            Console.WriteLine("Geçersiz ödeme yöntemi.");
+            return;
+        }
+
+        Console.Write("Kayıp bilet mi? (E/H): ");
+        string? kayipGirdisi = Console.ReadLine();
+        bool kayipBiletMi = string.Equals(kayipGirdisi?.Trim(), "E", StringComparison.OrdinalIgnoreCase);
+
+        Sonuc<CikisMakbuzu> sonuc = await biletler.CikisYapAsync(
+            plaka: plaka,
+            odemeYontemi: (OdemeYontemi)yontemDegeri,
+            kayipBiletMi: kayipBiletMi,
+            iptal: iptal);
+
         string mesaj = sonuc switch
         {
-            Basarili<CikisMakbuzu>(var makbuz) => $"Çıkış tamamlandı | Plaka: {makbuz.Bilet.Plaka} | Tutar: {makbuz.Bilet.HesaplananUcret:F2} TL | Makbuz: {makbuz.Odeme.MakbuzNo}",
+            Basarili<CikisMakbuzu>(var m) =>
+                $"Çıkış tamamlandı | Plaka: {m.Bilet.Plaka} | Tutar: {m.Bilet.HesaplananUcret:F2} TL | Yöntem: {m.Odeme.Yontem} | Makbuz: {m.Odeme.MakbuzNo}" +
+                (m.Bilet.KayipBiletMi ? " [KAYIP BİLET]" : string.Empty),
             Hatali<CikisMakbuzu>(var neden) => $"Çıkış yapılamadı: {neden}",
             _ => throw new InvalidOperationException("Beklenmeyen sonuç türü."),
         };
@@ -237,6 +267,45 @@ public sealed class Menu(
         foreach (AracTipiCiroDetayi detay in rapor.AracTipiDagilimi)
         {
             Console.WriteLine($"  - {detay.AracTipi}: {detay.IslemAdedi} araç, {detay.ToplamCiro:F2} TL");
+        }
+    }
+
+    private async Task OdemeIadesiYapAsync(CancellationToken iptal)
+    {
+        Console.Write("İade edilecek makbuz numarası (örn. MKB-20261215-XXXXXXXX): ");
+        string? makbuzNo = Console.ReadLine();
+        if (string.IsNullOrWhiteSpace(makbuzNo))
+        {
+            Console.WriteLine("Makbuz numarası boş olamaz.");
+            return;
+        }
+
+        Sonuc<Odeme> sonuc = await odemeler.IadeYapAsync(makbuzNo, iptal);
+        string mesaj = sonuc switch
+        {
+            Basarili<Odeme>(var o) => $"İade tamamlandı | Makbuz: {o.MakbuzNo} | Plaka: {o.Plaka} | Tutar: {o.Tutar:F2} TL",
+            Hatali<Odeme>(var neden) => $"İade yapılamadı: {neden}",
+            _ => throw new InvalidOperationException("Beklenmeyen sonuç türü."),
+        };
+
+        Console.WriteLine(mesaj);
+    }
+
+    private async Task OdemeYontemiRaporuGosterAsync(CancellationToken iptal)
+    {
+        DateOnly bugun = DateOnly.FromDateTime(saat.GetUtcNow().UtcDateTime);
+        IReadOnlyList<OdemeYontemiOzeti> ozetler = await odemeler.OdemeYontemineGoreOzetGetirAsync(bugun, iptal);
+
+        if (ozetler.Count == 0)
+        {
+            Console.WriteLine($"{bugun:dd.MM.yyyy} tarihinde tamamlanmış ödeme kaydı yok.");
+            return;
+        }
+
+        Console.WriteLine($"Ödeme Yöntemi Raporu ({bugun:dd.MM.yyyy}):");
+        foreach (OdemeYontemiOzeti ozet in ozetler)
+        {
+            Console.WriteLine($"  - {ozet.Yontem}: {ozet.IslemAdedi} işlem, {ozet.ToplamTutar:F2} TL");
         }
     }
 }
