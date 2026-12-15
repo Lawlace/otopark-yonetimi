@@ -12,6 +12,7 @@ public sealed class BiletServisi(
     IDepo<Bilet> biletDeposu,
     IDepo<ParkYeri> parkYeriDeposu,
     UcretlendirmeServisi ucretlendirme,
+    OdemeServisi odemeServisi,
     IOptions<OtoparkAyarlari> ayarSecenekleri,
     TimeProvider saat,
     ILogger<BiletServisi> gunluk)
@@ -19,6 +20,7 @@ public sealed class BiletServisi(
     private readonly IDepo<Bilet> _biletDeposu = biletDeposu ?? throw new ArgumentNullException(nameof(biletDeposu));
     private readonly IDepo<ParkYeri> _parkYeriDeposu = parkYeriDeposu ?? throw new ArgumentNullException(nameof(parkYeriDeposu));
     private readonly UcretlendirmeServisi _ucretlendirme = ucretlendirme ?? throw new ArgumentNullException(nameof(ucretlendirme));
+    private readonly OdemeServisi _odemeServisi = odemeServisi ?? throw new ArgumentNullException(nameof(odemeServisi));
     private readonly OtoparkAyarlari _ayarlar = (ayarSecenekleri ?? throw new ArgumentNullException(nameof(ayarSecenekleri))).Value;
     private readonly TimeProvider _saat = saat ?? throw new ArgumentNullException(nameof(saat));
     private readonly ILogger<BiletServisi> _gunluk = gunluk ?? throw new ArgumentNullException(nameof(gunluk));
@@ -97,9 +99,16 @@ public sealed class BiletServisi(
         return new Basarili<Bilet>(yeniBilet);
     }
 
-    public async Task<Sonuc<Bilet>> CikisYapAsync(string plaka, CancellationToken iptal = default)
+    public async Task<Sonuc<CikisMakbuzu>> CikisYapAsync(
+        string plaka,
+        OdemeYontemi odemeYontemi = OdemeYontemi.Nakit,
+        bool kayipBiletMi = false,
+        CancellationToken iptal = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(plaka);
+
+        if (!Enum.IsDefined(odemeYontemi))
+            throw new ArgumentOutOfRangeException(nameof(odemeYontemi), odemeYontemi, "Geçersiz ödeme yöntemi.");
 
         string duzenliPlaka = PlakaDuzenle(plaka);
         IReadOnlyList<Bilet> biletler = await _biletDeposu.OkuAsync(iptal);
@@ -108,16 +117,29 @@ public sealed class BiletServisi(
             b.AktifMi && b.Plaka.Equals(duzenliPlaka, StringComparison.OrdinalIgnoreCase));
 
         if (aktifBilet is null)
-            return new Hatali<Bilet>($"'{duzenliPlaka}' plakası için aktif park bileti bulunamadı.");
+            return new Hatali<CikisMakbuzu>($"'{duzenliPlaka}' plakası için aktif park bileti bulunamadı.");
 
         DateTimeOffset cikisZamani = _saat.GetUtcNow();
-        decimal ucret = _ucretlendirme.Hesapla(aktifBilet.GirisZamani, cikisZamani, aktifBilet.AracTipi);
+        decimal ucret = _ucretlendirme.Hesapla(aktifBilet.GirisZamani, cikisZamani, aktifBilet.AracTipi, kayipBiletMi);
+
+        Sonuc<Odeme> odemeSonucu = await _odemeServisi.OdemeAlAsync(
+            aktifBilet.Id,
+            aktifBilet.Plaka,
+            ucret,
+            odemeYontemi,
+            iptal);
+
+        if (odemeSonucu is Hatali<Odeme>(var odemeHatasi))
+            return new Hatali<CikisMakbuzu>(odemeHatasi);
+
+        Odeme odeme = ((Basarili<Odeme>)odemeSonucu).Deger;
 
         Bilet kapananBilet = aktifBilet with
         {
             CikisZamani = cikisZamani,
             HesaplananUcret = ucret,
             AktifMi = false,
+            KayipBiletMi = kayipBiletMi,
         };
 
         IReadOnlyList<ParkYeri> parkYerleri = await _parkYeriDeposu.OkuAsync(iptal);
@@ -134,10 +156,10 @@ public sealed class BiletServisi(
         await _biletDeposu.YazAsync(guncelBiletler, iptal);
         await _parkYeriDeposu.YazAsync(guncelYerler, iptal);
 
-        _gunluk.LogInformation("Araç çıkışı yapıldı: {Plaka} | Ücret: {Ucret:F2} TL",
-            kapananBilet.Plaka, kapananBilet.HesaplananUcret);
+        _gunluk.LogInformation("Araç çıkışı yapıldı: {Plaka} | Ücret: {Ucret:F2} TL | Makbuz: {MakbuzNo} | Kayıp Bilet: {Kayip}",
+            kapananBilet.Plaka, kapananBilet.HesaplananUcret, odeme.MakbuzNo, kayipBiletMi);
 
-        return new Basarili<Bilet>(kapananBilet);
+        return new Basarili<CikisMakbuzu>(new CikisMakbuzu(kapananBilet, odeme));
     }
 
     public async Task<IReadOnlyList<Bilet>> AktifBiletleriListeleAsync(

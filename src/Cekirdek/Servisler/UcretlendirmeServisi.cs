@@ -4,14 +4,18 @@ using Microsoft.Extensions.Options;
 namespace Cekirdek.Servisler;
 
 /// <summary>
-/// Kalış süresi, ücretsiz süre (grace period) ve araç tipine göre ilişkisel/özellik
-/// desen eşleme kullanarak park ücreti hesaplar.
+/// Kalış süresi, ücretsiz süre (grace period), kayıp bilet kuralı ve araç tipine göre
+/// ilişkisel desen eşleme kullanarak park ücreti hesaplar.
 /// </summary>
 public sealed class UcretlendirmeServisi(IOptions<OtoparkAyarlari> ayarSecenekleri)
 {
     private readonly OtoparkAyarlari _ayarlar = (ayarSecenekleri ?? throw new ArgumentNullException(nameof(ayarSecenekleri))).Value;
 
-    public decimal Hesapla(DateTimeOffset girisZamani, DateTimeOffset cikisZamani, AracTipi aracTipi)
+    public decimal Hesapla(
+        DateTimeOffset girisZamani,
+        DateTimeOffset cikisZamani,
+        AracTipi aracTipi,
+        bool kayipBiletMi = false)
     {
         if (cikisZamani < girisZamani)
             throw new ArgumentOutOfRangeException(nameof(cikisZamani), cikisZamani, "Çıkış zamanı giriş zamanından önce olamaz.");
@@ -20,6 +24,15 @@ public sealed class UcretlendirmeServisi(IOptions<OtoparkAyarlari> ayarSecenekle
             throw new ArgumentOutOfRangeException(nameof(aracTipi), aracTipi, "Geçersiz araç tipi.");
 
         double kalisDakika = (cikisZamani - girisZamani).TotalMinutes;
+        decimal normalTutar = NormalTutarHesapla(kalisDakika, aracTipi);
+
+        return kayipBiletMi
+            ? Math.Max(normalTutar, _ayarlar.KayipBiletUcreti)
+            : normalTutar;
+    }
+
+    private decimal NormalTutarHesapla(double kalisDakika, AracTipi aracTipi)
+    {
         if (kalisDakika <= _ayarlar.UcretsizDakika)
             return 0m;
 

@@ -79,4 +79,27 @@ public class UcretlendirmeServisiTestleri
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             servis.Hesapla(giris, giris.AddMinutes(-1), AracTipi.Otomobil));
     }
+
+    [Fact]
+    public void Kayip_bilette_ucretsiz_surede_bile_kayip_bilet_ucreti_uygulanir()
+    {
+        UcretlendirmeServisi servis = ServisOlustur(saatlikUcret: 50m, ucretsizDakika: 15);
+        var giris = new DateTimeOffset(2026, 12, 15, 10, 0, 0, TimeSpan.Zero);
+
+        decimal ucret = servis.Hesapla(giris, giris.AddMinutes(5), AracTipi.Otomobil, kayipBiletMi: true);
+
+        Assert.Equal(500m, ucret);
+    }
+
+    [Fact]
+    public void Kayip_bilette_normal_ucret_tavan_ucreti_asarsa_yuksek_tutar_alinir()
+    {
+        UcretlendirmeServisi servis = ServisOlustur(saatlikUcret: 100m, ucretsizDakika: 15);
+        var giris = new DateTimeOffset(2026, 12, 15, 8, 0, 0, TimeSpan.Zero);
+
+        // 10 saat -> <= 12 kademesi (0.85) -> 10 * 100 * 0.85 = 850 > 500
+        decimal ucret = servis.Hesapla(giris, giris.AddHours(10), AracTipi.Otomobil, kayipBiletMi: true);
+
+        Assert.Equal(850m, ucret);
+    }
 }

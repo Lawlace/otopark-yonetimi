@@ -10,6 +10,8 @@ public sealed class OtoparkAyarlari
 
     public int UcretsizDakika { get; set; } = 15;
 
+    public decimal KayipBiletUcreti { get; set; } = 500m;
+
     public int DolulukUyariYuzdesi { get; set; } = 90;
 
     public bool CokluSubeAktif { get; set; }

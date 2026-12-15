@@ -12,4 +12,5 @@ public sealed record Bilet(
     DateTimeOffset GirisZamani,
     DateTimeOffset? CikisZamani,
     decimal HesaplananUcret,
-    bool AktifMi);
+    bool AktifMi,
+    bool KayipBiletMi = false);

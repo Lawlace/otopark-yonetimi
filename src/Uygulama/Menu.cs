@@ -202,11 +202,11 @@ public sealed class Menu(
             return;
         }
 
-        Sonuc<Bilet> sonuc = await biletler.CikisYapAsync(plaka, iptal);
+        Sonuc<CikisMakbuzu> sonuc = await biletler.CikisYapAsync(plaka, iptal: iptal);
         string mesaj = sonuc switch
         {
-            Basarili<Bilet>(var b) => $"Çıkış tamamlandı | Plaka: {b.Plaka} | Tutar: {b.HesaplananUcret:F2} TL",
-            Hatali<Bilet>(var neden) => $"Çıkış yapılamadı: {neden}",
+            Basarili<CikisMakbuzu>(var makbuz) => $"Çıkış tamamlandı | Plaka: {makbuz.Bilet.Plaka} | Tutar: {makbuz.Bilet.HesaplananUcret:F2} TL | Makbuz: {makbuz.Odeme.MakbuzNo}",
+            Hatali<CikisMakbuzu>(var neden) => $"Çıkış yapılamadı: {neden}",
             _ => throw new InvalidOperationException("Beklenmeyen sonuç türü."),
         };
 
