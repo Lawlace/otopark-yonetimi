@@ -33,6 +33,12 @@ public sealed class ParkYeriServisi(
             ? _ayarlar.VarsayilanSubeKodu
             : subeKodu.Trim().ToUpperInvariant();
 
+        if (!_ayarlar.CokluSubeAktif &&
+            !hedeflenenSube.Equals(_ayarlar.VarsayilanSubeKodu, StringComparison.OrdinalIgnoreCase))
+        {
+            return new Hatali<ParkYeri>("Çoklu şube yönetimi devre dışı (Otopark:CokluSubeAktif = false).");
+        }
+
         string hedeflenenBolge = string.IsNullOrWhiteSpace(bolgeAdi)
             ? _ayarlar.VarsayilanBolgeAdi
             : bolgeAdi.Trim();
@@ -108,6 +114,12 @@ public sealed class ParkYeriServisi(
         string hedeflenenSube = string.IsNullOrWhiteSpace(subeKodu)
             ? _ayarlar.VarsayilanSubeKodu
             : subeKodu.Trim().ToUpperInvariant();
+
+        if (!_ayarlar.CokluSubeAktif &&
+            !hedeflenenSube.Equals(_ayarlar.VarsayilanSubeKodu, StringComparison.OrdinalIgnoreCase))
+        {
+            return new Hatali<ParkYeri>("Çoklu şube yönetimi devre dışı (Otopark:CokluSubeAktif = false).");
+        }
 
         IReadOnlyList<ParkYeri> mevcutlar = await _depo.OkuAsync(iptal);
 

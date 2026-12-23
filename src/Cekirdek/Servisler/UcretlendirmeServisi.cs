@@ -4,7 +4,7 @@ using Microsoft.Extensions.Options;
 namespace Cekirdek.Servisler;
 
 /// <summary>
-/// Kalış süresi, ücretsiz süre (grace period), kayıp bilet kuralı ve araç tipine göre
+/// Kalış süresi, ücretsiz süre (grace period), abonelik indirimi, kayıp bilet kuralı ve araç tipine göre
 /// ilişkisel desen eşleme kullanarak park ücreti hesaplar.
 /// </summary>
 public sealed class UcretlendirmeServisi(IOptions<OtoparkAyarlari> ayarSecenekleri)
@@ -15,7 +15,8 @@ public sealed class UcretlendirmeServisi(IOptions<OtoparkAyarlari> ayarSecenekle
         DateTimeOffset girisZamani,
         DateTimeOffset cikisZamani,
         AracTipi aracTipi,
-        bool kayipBiletMi = false)
+        bool kayipBiletMi = false,
+        decimal abonelikIndirimOrani = 0m)
     {
         if (cikisZamani < girisZamani)
             throw new ArgumentOutOfRangeException(nameof(cikisZamani), cikisZamani, "Çıkış zamanı giriş zamanından önce olamaz.");
@@ -23,12 +24,16 @@ public sealed class UcretlendirmeServisi(IOptions<OtoparkAyarlari> ayarSecenekle
         if (!Enum.IsDefined(aracTipi))
             throw new ArgumentOutOfRangeException(nameof(aracTipi), aracTipi, "Geçersiz araç tipi.");
 
+        if (abonelikIndirimOrani is < 0m or > 1m)
+            throw new ArgumentOutOfRangeException(nameof(abonelikIndirimOrani), abonelikIndirimOrani, "Abonelik indirim oranı 0 ile 1 arasında olmalıdır.");
+
         double kalisDakika = (cikisZamani - girisZamani).TotalMinutes;
         decimal normalTutar = NormalTutarHesapla(kalisDakika, aracTipi);
+        decimal indirimliTutar = Math.Round(normalTutar * (1m - abonelikIndirimOrani), 2, MidpointRounding.AwayFromZero);
 
         return kayipBiletMi
-            ? Math.Max(normalTutar, _ayarlar.KayipBiletUcreti)
-            : normalTutar;
+            ? Math.Max(indirimliTutar, _ayarlar.KayipBiletUcreti)
+            : indirimliTutar;
     }
 
     private decimal NormalTutarHesapla(double kalisDakika, AracTipi aracTipi)

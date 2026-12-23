@@ -102,4 +102,51 @@ public class UcretlendirmeServisiTestleri
 
         Assert.Equal(850m, ucret);
     }
+
+    [Theory]
+    [InlineData(0.50, 25.00)]
+    [InlineData(0.75, 12.50)]
+    [InlineData(1.00, 0.00)]
+    public void Abonelik_indirim_orani_normal_ucrete_dogru_uygulanir(decimal indirimOrani, decimal beklenen)
+    {
+        UcretlendirmeServisi servis = ServisOlustur(saatlikUcret: 50m, ucretsizDakika: 15);
+        var giris = new DateTimeOffset(2026, 12, 23, 10, 0, 0, TimeSpan.Zero);
+
+        decimal ucret = servis.Hesapla(
+            giris,
+            giris.AddMinutes(45),
+            AracTipi.Otomobil,
+            kayipBiletMi: false,
+            abonelikIndirimOrani: indirimOrani);
+
+        Assert.Equal(beklenen, ucret);
+    }
+
+    [Fact]
+    public void Kayip_bilette_vip_abone_bile_kayip_bilet_ucretini_oder()
+    {
+        UcretlendirmeServisi servis = ServisOlustur(saatlikUcret: 50m, ucretsizDakika: 15);
+        var giris = new DateTimeOffset(2026, 12, 23, 10, 0, 0, TimeSpan.Zero);
+
+        decimal ucret = servis.Hesapla(
+            giris,
+            giris.AddHours(2),
+            AracTipi.Otomobil,
+            kayipBiletMi: true,
+            abonelikIndirimOrani: 1.00m);
+
+        Assert.Equal(500m, ucret);
+    }
+
+    [Theory]
+    [InlineData(-0.1)]
+    [InlineData(1.1)]
+    public void Gecersiz_abonelik_indirim_orani_istisna_firlatir(decimal gecersizOran)
+    {
+        UcretlendirmeServisi servis = ServisOlustur();
+        var giris = new DateTimeOffset(2026, 12, 23, 10, 0, 0, TimeSpan.Zero);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            servis.Hesapla(giris, giris.AddHours(1), AracTipi.Otomobil, abonelikIndirimOrani: gecersizOran));
+    }
 }

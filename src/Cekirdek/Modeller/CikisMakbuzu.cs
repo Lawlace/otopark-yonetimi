@@ -1,8 +1,9 @@
 namespace Cekirdek.Modeller;
 
 /// <summary>
-/// Araç çıkışı tamamlandığında kapatılan bilet ve kesilen ödeme makbuzunu bir arada taşır.
+/// Araç çıkışı tamamlandığında kapatılan bilet, kesilen ödeme makbuzu ve uygulanan abonelik indirimini taşır.
 /// </summary>
 public sealed record CikisMakbuzu(
     Bilet Bilet,
-    Odeme Odeme);
+    Odeme Odeme,
+    decimal UygulananIndirimOrani = 0m);

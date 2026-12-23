@@ -133,4 +133,17 @@ public class ParkYeriServisiTestleri
         Assert.Equal(50.0d, ozet.DolulukOrani);
         Assert.Equal(3, ozet.TipDagilimi.Count);
     }
+
+    [Fact]
+    public async Task Coklu_sube_kapaliyken_farkli_subeye_yer_eklemek_hatali_doner_acikken_eklenir()
+    {
+        ParkYeriServisi kapaliServis = ServisOlustur(ayarlar: new OtoparkAyarlari { CokluSubeAktif = false });
+        Sonuc<ParkYeri> engellenen = await kapaliServis.ParkYeriEkleAsync("A-01", ParkYeriTipi.Standart, subeKodu: "SUBE-02");
+        Assert.IsType<Hatali<ParkYeri>>(engellenen);
+
+        ParkYeriServisi acikServis = ServisOlustur(ayarlar: new OtoparkAyarlari { CokluSubeAktif = true });
+        Sonuc<ParkYeri> izinli = await acikServis.ParkYeriEkleAsync("A-01", ParkYeriTipi.Standart, subeKodu: "SUBE-02");
+        ParkYeri eklenen = Assert.IsType<Basarili<ParkYeri>>(izinli).Deger;
+        Assert.Equal("SUBE-02", eklenen.SubeKodu);
+    }
 }

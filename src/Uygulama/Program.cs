@@ -28,6 +28,7 @@ builder.Services.AddSingleton(typeof(IDepo<>), typeof(JsonDepo<>));
 builder.Services.AddSingleton<ParkYeriServisi>();
 builder.Services.AddSingleton<UcretlendirmeServisi>();
 builder.Services.AddSingleton<OdemeServisi>();
+builder.Services.AddSingleton<AbonelikServisi>();
 builder.Services.AddSingleton<BiletServisi>();
 builder.Services.AddSingleton<Menu>();
 
