@@ -44,13 +44,14 @@ dotnet test
 8) Günlük ciro raporu
 9) Ödeme iadesi yap (Makbuz No)
 10) Ödeme yöntemine göre günlük rapor
-11) Aktif şube değiştir
-12) Yeni abonelik tanımla (Aylık / Yıllık / VIP)
-13) Abonelik iptal et
-14) Aktif abonelikleri ve plan özetini listele
+11) Denetim günlüğünü görüntüle (Son kayıtlar)
+12) Aktif şube değiştir
+13) Yeni abonelik tanımla (Aylık / Yıllık / VIP)
+14) Abonelik iptal et
+15) Aktif abonelikleri ve plan özetini listele
 0) Çıkış
 
-Seçiminiz: 12
+Seçiminiz: 13
 Abone araç plakası: 03 VIP 01
 Müşteri adı soyadı: Ali Yilmaz
 Abonelik planı: 1) Aylık (%50 indirim)  2) Yıllık (%75 indirim)  3) VIP (%100 ücretsiz)
@@ -76,14 +77,15 @@ Kayıp bilet mi? (E/H): H
 
 | Proje | Sorumluluk |
 | ----- | ---------- |
-| `src/Cekirdek` | Alan kayıtları (`ParkYeri`, `Bilet`, `Odeme`, `Abonelik`, `CikisMakbuzu`, `DolulukOzeti`, `GunlukCiroOzeti`, `OdemeYontemiOzeti`, `AbonelikPlanOzeti`, `KapasiteDolduOlayi`), ayarlar (`OtoparkAyarlari`), `IDepo<T>`, `Sonuc<T>` ve iş kuralı servisleri (`ParkYeriServisi`, `BiletServisi`, `UcretlendirmeServisi`, `OdemeServisi`, `AbonelikServisi`) |
+| `src/Cekirdek` | Alan kayıtları (`ParkYeri`, `Bilet`, `Odeme`, `Abonelik`, `DenetimKaydi`, `CikisMakbuzu`, `DolulukOzeti`, `GunlukCiroOzeti`, `OdemeYontemiOzeti`, `AbonelikPlanOzeti`, `DenetimOlayOzeti`, `KapasiteDolduOlayi`), ayarlar (`OtoparkAyarlari`), `IDepo<T>`, `IDenetimKuyrugu`, `Sonuc<T>` ve servisler (`ParkYeriServisi`, `BiletServisi`, `UcretlendirmeServisi`, `OdemeServisi`, `AbonelikServisi`, `DenetimKanali`, `DenetimServisi`) |
 | `src/Altyapi` | JSON dosya deposu (`JsonDepo<T>`) ve depo ayarları (`DepoAyarlari`) |
-| `src/Uygulama` | Özellik bayrağı duyarlı konsol menüsü (`Menu`, `KapasiteDoldu` olay aboneliği), DI kayıtları (`Program.cs`) ve `appsettings.json` |
-| `tests/Testler` | xUnit testleri (`SahteDepo<T>`, `SahteSaat`, `ParkYeriServisiTestleri`, `UcretlendirmeServisiTestleri`, `BiletServisiTestleri`, `OdemeServisiTestleri`, `AbonelikServisiTestleri`, `SonucTestleri`, `JsonDepoTestleri`) |
+| `src/Uygulama` | Özellik bayrağı duyarlı konsol menüsü (`Menu`, `KapasiteDoldu` aboneliği), `Channel<T>` arka plan tüketicisi (`DenetimArkaPlanServisi`), DI kayıtları (`Program.cs`) ve `appsettings.json` |
+| `tests/Testler` | xUnit testleri (`SahteDepo<T>`, `SahteSaat`, `ParkYeriServisiTestleri`, `UcretlendirmeServisiTestleri`, `BiletServisiTestleri`, `OdemeServisiTestleri`, `AbonelikServisiTestleri`, `DenetimServisiTestleri`, `SonucTestleri`, `JsonDepoTestleri`) |
 
 ### Hata Yönetimi Yaklaşımı
 
 - **Geçersiz argümanlar** (boş plaka/yer numarası/müşteri adı, negatif tutar, `[0..1]` dışı indirim oranı, tanımsız enum değeri, çıkışın girişten önce olması) servis girişinde koruma cümleleriyle (`ArgumentException`, `ArgumentOutOfRangeException`) yakalanır.
+- **Geçersiz nesne durumu** (kapatılmış `DenetimKanali` kuyruğuna yeni kayıt yazma denemesi) `InvalidOperationException` ile reddedilir.
 - **Olağan iş başarısızlıkları** (devre dışı özellik bayrağı, mükerrer park yeri/plaka/abonelik, uygun boş yer bulunamaması, abonesiz aracın abonelikle çıkış denemesi, bulunamayan veya zaten iade edilmiş makbuz) istisna yerine `Sonuc<T>` (`Basarili<T>` / `Hatali<T>`) ile döndürülür ve menüde desen eşleme ile kullanıcıya gösterilir.
 
 ## Yapay zekâ kullanımı

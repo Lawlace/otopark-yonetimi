@@ -10,11 +10,13 @@ namespace Cekirdek.Servisler;
 public sealed class OdemeServisi(
     IDepo<Odeme> odemeDeposu,
     TimeProvider saat,
-    ILogger<OdemeServisi> gunluk)
+    ILogger<OdemeServisi> gunluk,
+    IDenetimKuyrugu? denetimKuyrugu = null)
 {
     private readonly IDepo<Odeme> _odemeDeposu = odemeDeposu ?? throw new ArgumentNullException(nameof(odemeDeposu));
     private readonly TimeProvider _saat = saat ?? throw new ArgumentNullException(nameof(saat));
     private readonly ILogger<OdemeServisi> _gunluk = gunluk ?? throw new ArgumentNullException(nameof(gunluk));
+    private readonly IDenetimKuyrugu? _denetimKuyrugu = denetimKuyrugu;
 
     public async Task<Sonuc<Odeme>> OdemeAlAsync(
         Guid biletId,
@@ -61,6 +63,16 @@ public sealed class OdemeServisi(
         _gunluk.LogInformation("Ödeme alındı: {MakbuzNo} | {Plaka} | {Tutar:F2} TL ({Yontem})",
             yeniOdeme.MakbuzNo, yeniOdeme.Plaka, yeniOdeme.Tutar, yeniOdeme.Yontem);
 
+        if (_denetimKuyrugu is not null)
+        {
+            await _denetimKuyrugu.KaydetAsync(
+                DenetimOlayTipi.OdemeAlindi,
+                "MERKEZ",
+                yeniOdeme.Plaka,
+                string.Create(CultureInfo.InvariantCulture, $"Makbuz: {yeniOdeme.MakbuzNo} | {yeniOdeme.Tutar:F2} TL ({yeniOdeme.Yontem})"),
+                iptal);
+        }
+
         return new Basarili<Odeme>(yeniOdeme);
     }
 
@@ -90,6 +102,16 @@ public sealed class OdemeServisi(
 
         _gunluk.LogInformation("Ödeme iade edildi: {MakbuzNo} | {Tutar:F2} TL",
             iadeEdilen.MakbuzNo, iadeEdilen.Tutar);
+
+        if (_denetimKuyrugu is not null)
+        {
+            await _denetimKuyrugu.KaydetAsync(
+                DenetimOlayTipi.OdemeIadesi,
+                "MERKEZ",
+                iadeEdilen.Plaka,
+                string.Create(CultureInfo.InvariantCulture, $"İade: {iadeEdilen.MakbuzNo} | {iadeEdilen.Tutar:F2} TL"),
+                iptal);
+        }
 
         return new Basarili<Odeme>(iadeEdilen);
     }

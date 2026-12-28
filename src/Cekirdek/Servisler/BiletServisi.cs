@@ -1,3 +1,4 @@
+using System.Globalization;
 using Cekirdek.Modeller;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -16,7 +17,8 @@ public sealed class BiletServisi(
     AbonelikServisi abonelikServisi,
     IOptions<OtoparkAyarlari> ayarSecenekleri,
     TimeProvider saat,
-    ILogger<BiletServisi> gunluk)
+    ILogger<BiletServisi> gunluk,
+    IDenetimKuyrugu? denetimKuyrugu = null)
 {
     private readonly IDepo<Bilet> _biletDeposu = biletDeposu ?? throw new ArgumentNullException(nameof(biletDeposu));
     private readonly IDepo<ParkYeri> _parkYeriDeposu = parkYeriDeposu ?? throw new ArgumentNullException(nameof(parkYeriDeposu));
@@ -26,6 +28,7 @@ public sealed class BiletServisi(
     private readonly OtoparkAyarlari _ayarlar = (ayarSecenekleri ?? throw new ArgumentNullException(nameof(ayarSecenekleri))).Value;
     private readonly TimeProvider _saat = saat ?? throw new ArgumentNullException(nameof(saat));
     private readonly ILogger<BiletServisi> _gunluk = gunluk ?? throw new ArgumentNullException(nameof(gunluk));
+    private readonly IDenetimKuyrugu? _denetimKuyrugu = denetimKuyrugu;
 
     public event EventHandler<KapasiteDolduOlayi>? KapasiteDoldu;
 
@@ -102,7 +105,17 @@ public sealed class BiletServisi(
         _gunluk.LogInformation("Araç girişi yapıldı: {Plaka} ({AracTipi}) -> {Sube}/{Yer}",
             yeniBilet.Plaka, yeniBilet.AracTipi, hedeflenenSube, uygunYer.YerNumarasi);
 
-        KapasiteEsiginiDenetle(hedeflenenSube, guncelYerler);
+        if (_denetimKuyrugu is not null)
+        {
+            await _denetimKuyrugu.KaydetAsync(
+                DenetimOlayTipi.AracGirisi,
+                hedeflenenSube,
+                yeniBilet.Plaka,
+                $"Giriş: {uygunYer.BolgeAdi}/{uygunYer.YerNumarasi} ({aracTipi})",
+                iptal);
+        }
+
+        await KapasiteEsiginiDenetleAsync(hedeflenenSube, guncelYerler, iptal);
 
         return new Basarili<Bilet>(yeniBilet);
     }
@@ -180,6 +193,17 @@ public sealed class BiletServisi(
         _gunluk.LogInformation("Araç çıkışı yapıldı: {Plaka} | Ücret: {Ucret:F2} TL | İndirim: %{Indirim:F0} | Makbuz: {MakbuzNo} | Kayıp Bilet: {Kayip}",
             kapananBilet.Plaka, kapananBilet.HesaplananUcret, indirimOrani * 100m, odeme.MakbuzNo, kayipBiletMi);
 
+        if (_denetimKuyrugu is not null)
+        {
+            await _denetimKuyrugu.KaydetAsync(
+                DenetimOlayTipi.AracCikisi,
+                kapananBilet.SubeKodu,
+                kapananBilet.Plaka,
+                string.Create(CultureInfo.InvariantCulture, $"Çıkış: {kapananBilet.HesaplananUcret:F2} TL | Makbuz: {odeme.MakbuzNo}") +
+                (kayipBiletMi ? " [KAYIP BİLET]" : string.Empty),
+                iptal);
+        }
+
         return new Basarili<CikisMakbuzu>(new CikisMakbuzu(kapananBilet, odeme, indirimOrani));
     }
 
@@ -232,7 +256,10 @@ public sealed class BiletServisi(
         return new GunlukCiroOzeti(tarih, gununBiletleri.Count, toplamCiro, ortalamaDakika, dagilim);
     }
 
-    private void KapasiteEsiginiDenetle(string subeKodu, IReadOnlyList<ParkYeri> yerler)
+    private async Task KapasiteEsiginiDenetleAsync(
+        string subeKodu,
+        IReadOnlyList<ParkYeri> yerler,
+        CancellationToken iptal)
     {
         List<ParkYeri> subeYerleri =
         [
@@ -258,6 +285,16 @@ public sealed class BiletServisi(
                 olay.SubeKodu, olay.DolulukOrani, olay.DoluYer, olay.ToplamYer);
 
             KapasiteDoldu?.Invoke(this, olay);
+
+            if (_denetimKuyrugu is not null)
+            {
+                await _denetimKuyrugu.KaydetAsync(
+                    DenetimOlayTipi.KapasiteUyarisi,
+                    subeKodu,
+                    null,
+                    string.Create(CultureInfo.InvariantCulture, $"Doluluk %{olay.DolulukOrani:F1} ({olay.DoluYer}/{olay.ToplamYer})"),
+                    iptal);
+            }
         }
     }
 

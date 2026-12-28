@@ -11,6 +11,7 @@ public sealed class Menu(
     BiletServisi biletler,
     OdemeServisi odemeler,
     AbonelikServisi abonelikler,
+    DenetimServisi denetimler,
     IOptions<OtoparkAyarlari> ayarSecenekleri,
     TimeProvider saat,
     ILogger<Menu> gunluk)
@@ -65,16 +66,19 @@ public sealed class Menu(
                     case "10":
                         await OdemeYontemiRaporuGosterAsync(iptal);
                         break;
-                    case "11" when _ayarlar.CokluSubeAktif:
+                    case "11":
+                        await DenetimGunluguGosterAsync(iptal);
+                        break;
+                    case "12" when _ayarlar.CokluSubeAktif:
                         AktifSubeDegistir();
                         break;
-                    case "12" when _ayarlar.AbonelikAktif:
+                    case "13" when _ayarlar.AbonelikAktif:
                         await AbonelikOlusturAsync(iptal);
                         break;
-                    case "13" when _ayarlar.AbonelikAktif:
+                    case "14" when _ayarlar.AbonelikAktif:
                         await AbonelikIptalEtAsync(iptal);
                         break;
-                    case "14" when _ayarlar.AbonelikAktif:
+                    case "15" when _ayarlar.AbonelikAktif:
                         await AbonelikleriListeleAsync(iptal);
                         break;
                     default:
@@ -105,17 +109,18 @@ public sealed class Menu(
         Console.WriteLine("8) Günlük ciro raporu");
         Console.WriteLine("9) Ödeme iadesi yap (Makbuz No)");
         Console.WriteLine("10) Ödeme yöntemine göre günlük rapor");
+        Console.WriteLine("11) Denetim günlüğünü görüntüle (Son kayıtlar)");
 
         if (_ayarlar.CokluSubeAktif)
         {
-            Console.WriteLine("11) Aktif şube değiştir");
+            Console.WriteLine("12) Aktif şube değiştir");
         }
 
         if (_ayarlar.AbonelikAktif)
         {
-            Console.WriteLine("12) Yeni abonelik tanımla (Aylık / Yıllık / VIP)");
-            Console.WriteLine("13) Abonelik iptal et");
-            Console.WriteLine("14) Aktif abonelikleri ve plan özetini listele");
+            Console.WriteLine("13) Yeni abonelik tanımla (Aylık / Yıllık / VIP)");
+            Console.WriteLine("14) Abonelik iptal et");
+            Console.WriteLine("15) Aktif abonelikleri ve plan özetini listele");
         }
 
         Console.WriteLine("0) Çıkış");
@@ -373,6 +378,26 @@ public sealed class Menu(
         foreach (OdemeYontemiOzeti ozet in ozetler)
         {
             Console.WriteLine($"  - {ozet.Yontem}: {ozet.IslemAdedi} işlem, {ozet.ToplamTutar:F2} TL");
+        }
+    }
+
+    private async Task DenetimGunluguGosterAsync(CancellationToken iptal)
+    {
+        IReadOnlyList<DenetimKaydi> sonKayitlar = await denetimler.SonKayitlariGetirAsync(adet: 15, iptal: iptal);
+        if (sonKayitlar.Count == 0)
+        {
+            Console.WriteLine("Henüz işlenmiş denetim kaydı bulunmuyor.");
+            return;
+        }
+
+        IReadOnlyList<DenetimOlayOzeti> ozetler = await denetimler.OlayTipineGoreOzetGetirAsync(iptal);
+        Console.WriteLine("Olay Özeti: " + string.Join(" | ", ozetler.Select(o => $"{o.OlayTipi}: {o.KayitAdedi}")));
+
+        foreach (DenetimKaydi k in sonKayitlar)
+        {
+            string plakaBilgisi = k.Plaka is null ? "-" : k.Plaka;
+            Console.WriteLine(
+                $"  [{k.Zaman.ToLocalTime():dd.MM.yyyy HH:mm:ss}] {k.OlayTipi} | {k.SubeKodu} | {plakaBilgisi} | {k.Aciklama}");
         }
     }
 

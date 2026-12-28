@@ -25,6 +25,9 @@ builder.Services.Configure<DepoAyarlari>(builder.Configuration.GetSection("Depo"
 builder.Services.Configure<OtoparkAyarlari>(builder.Configuration.GetSection("Otopark"));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(typeof(IDepo<>), typeof(JsonDepo<>));
+builder.Services.AddSingleton<IDenetimKuyrugu>(sp => new DenetimKanali(sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddSingleton<DenetimServisi>();
+builder.Services.AddHostedService<DenetimArkaPlanServisi>();
 builder.Services.AddSingleton<ParkYeriServisi>();
 builder.Services.AddSingleton<UcretlendirmeServisi>();
 builder.Services.AddSingleton<OdemeServisi>();
@@ -41,4 +44,14 @@ Console.CancelKeyPress += (_, e) =>
     iptal.Cancel();
 };
 
-await host.Services.GetRequiredService<Menu>().CalistirAsync(iptal.Token);
+await host.StartAsync(iptal.Token);
+
+try
+{
+    await host.Services.GetRequiredService<Menu>().CalistirAsync(iptal.Token);
+}
+finally
+{
+    host.Services.GetRequiredService<IDenetimKuyrugu>().Tamamla();
+    await host.StopAsync(CancellationToken.None);
+}

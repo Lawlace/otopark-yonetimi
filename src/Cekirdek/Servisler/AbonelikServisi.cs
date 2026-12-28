@@ -1,3 +1,4 @@
+using System.Globalization;
 using Cekirdek.Modeller;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -11,12 +12,14 @@ public sealed class AbonelikServisi(
     IDepo<Abonelik> abonelikDeposu,
     IOptions<OtoparkAyarlari> ayarSecenekleri,
     TimeProvider saat,
-    ILogger<AbonelikServisi> gunluk)
+    ILogger<AbonelikServisi> gunluk,
+    IDenetimKuyrugu? denetimKuyrugu = null)
 {
     private readonly IDepo<Abonelik> _depo = abonelikDeposu ?? throw new ArgumentNullException(nameof(abonelikDeposu));
     private readonly OtoparkAyarlari _ayarlar = (ayarSecenekleri ?? throw new ArgumentNullException(nameof(ayarSecenekleri))).Value;
     private readonly TimeProvider _saat = saat ?? throw new ArgumentNullException(nameof(saat));
     private readonly ILogger<AbonelikServisi> _gunluk = gunluk ?? throw new ArgumentNullException(nameof(gunluk));
+    private readonly IDenetimKuyrugu? _denetimKuyrugu = denetimKuyrugu;
 
     public async Task<Sonuc<Abonelik>> AbonelikOlusturAsync(
         string plaka,
@@ -64,6 +67,16 @@ public sealed class AbonelikServisi(
         _gunluk.LogInformation("Abonelik oluşturuldu: {Plaka} | {Plan} (%{Indirim:F0}) | Bitiş: {Bitis:yyyy-MM-dd}",
             yeniAbonelik.Plaka, yeniAbonelik.Plan, yeniAbonelik.IndirimOrani * 100m, yeniAbonelik.BitisTarihi);
 
+        if (_denetimKuyrugu is not null)
+        {
+            await _denetimKuyrugu.KaydetAsync(
+                DenetimOlayTipi.AbonelikOlusturuldu,
+                _ayarlar.VarsayilanSubeKodu,
+                yeniAbonelik.Plaka,
+                string.Create(CultureInfo.InvariantCulture, $"Plan: {yeniAbonelik.Plan} (%{yeniAbonelik.IndirimOrani * 100m:F0}) | Müşteri: {yeniAbonelik.MusteriAdi}"),
+                iptal);
+        }
+
         return new Basarili<Abonelik>(yeniAbonelik);
     }
 
@@ -93,6 +106,16 @@ public sealed class AbonelikServisi(
 
         _gunluk.LogInformation("Abonelik iptal edildi: {Plaka} ({Plan})",
             iptalEdilen.Plaka, iptalEdilen.Plan);
+
+        if (_denetimKuyrugu is not null)
+        {
+            await _denetimKuyrugu.KaydetAsync(
+                DenetimOlayTipi.AbonelikIptalEdildi,
+                _ayarlar.VarsayilanSubeKodu,
+                iptalEdilen.Plaka,
+                $"Abonelik iptal edildi ({iptalEdilen.Plan})",
+                iptal);
+        }
 
         return new Basarili<Abonelik>(iptalEdilen);
     }

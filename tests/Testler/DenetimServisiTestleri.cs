@@ -3,6 +3,7 @@ using Cekirdek;
 using Cekirdek.Modeller;
 using Cekirdek.Servisler;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace Testler;
 
@@ -115,5 +116,62 @@ public class DenetimServisiTestleri
         Assert.Equal(2, ozet.Count);
         Assert.Equal(DenetimOlayTipi.AracGirisi, ozet[0].OlayTipi);
         Assert.Equal(2, ozet[0].KayitAdedi);
+    }
+
+    [Fact]
+    public async Task Operasyonel_servisler_tum_kritik_olaylari_denetim_kanalina_iletir()
+    {
+        var (kanal, denetimServisi, denetimDeposu, saat) = OrtamKur();
+        Task tuketiciGorevi = denetimServisi.KuyruguIsleAsync();
+
+        var ayarlar = Options.Create(new OtoparkAyarlari
+        {
+            AbonelikAktif = true,
+            DolulukUyariYuzdesi = 90,
+            SaatlikUcret = 50m,
+        });
+
+        var yerDeposu = new SahteDepo<ParkYeri>(
+        [
+            new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-01", ParkYeriTipi.Standart, false),
+        ]);
+        var biletDeposu = new SahteDepo<Bilet>();
+        var odemeDeposu = new SahteDepo<Odeme>();
+        var abonelikDeposu = new SahteDepo<Abonelik>();
+
+        var ucretlendirme = new UcretlendirmeServisi(ayarlar);
+        var odemeServisi = new OdemeServisi(odemeDeposu, saat, NullLogger<OdemeServisi>.Instance, kanal);
+        var abonelikServisi = new AbonelikServisi(abonelikDeposu, ayarlar, saat, NullLogger<AbonelikServisi>.Instance, kanal);
+        var biletServisi = new BiletServisi(
+            biletDeposu,
+            yerDeposu,
+            ucretlendirme,
+            odemeServisi,
+            abonelikServisi,
+            ayarlar,
+            saat,
+            NullLogger<BiletServisi>.Instance,
+            kanal);
+
+        _ = await abonelikServisi.AbonelikOlusturAsync("03 DEN 01", "Uğur", AbonelikPlani.Aylik);
+        _ = await biletServisi.GirisYapAsync("03 DEN 01", AracTipi.Otomobil); // 1/1 -> %100 -> KapasiteUyarisi da üretir
+        saat.Ilerlet(TimeSpan.FromMinutes(45));
+        CikisMakbuzu makbuz = Assert.IsType<Basarili<CikisMakbuzu>>(
+            await biletServisi.CikisYapAsync("03 DEN 01", OdemeYontemi.KrediKarti)).Deger;
+        _ = await odemeServisi.IadeYapAsync(makbuz.Odeme.MakbuzNo);
+        _ = await abonelikServisi.AbonelikIptalEtAsync("03 DEN 01");
+
+        kanal.Tamamla();
+        await tuketiciGorevi;
+
+        IReadOnlyList<DenetimKaydi> kayitlar = await denetimDeposu.OkuAsync();
+        Assert.Equal(7, kayitlar.Count);
+        Assert.Contains(kayitlar, k => k.OlayTipi == DenetimOlayTipi.AbonelikOlusturuldu);
+        Assert.Contains(kayitlar, k => k.OlayTipi == DenetimOlayTipi.AracGirisi);
+        Assert.Contains(kayitlar, k => k.OlayTipi == DenetimOlayTipi.KapasiteUyarisi);
+        Assert.Contains(kayitlar, k => k.OlayTipi == DenetimOlayTipi.OdemeAlindi);
+        Assert.Contains(kayitlar, k => k.OlayTipi == DenetimOlayTipi.AracCikisi);
+        Assert.Contains(kayitlar, k => k.OlayTipi == DenetimOlayTipi.OdemeIadesi);
+        Assert.Contains(kayitlar, k => k.OlayTipi == DenetimOlayTipi.AbonelikIptalEdildi);
     }
 }
