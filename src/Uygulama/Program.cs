@@ -29,6 +29,7 @@ builder.Services.AddSingleton<IDenetimKuyrugu>(sp => new DenetimKanali(sp.GetReq
 builder.Services.AddSingleton<DenetimServisi>();
 builder.Services.AddHostedService<DenetimArkaPlanServisi>();
 builder.Services.AddSingleton<ParkYeriServisi>();
+builder.Services.AddSingleton<IUcretStratejisi, StandartTarifeStratejisi>();
 builder.Services.AddSingleton<UcretlendirmeServisi>();
 builder.Services.AddSingleton<OdemeServisi>();
 builder.Services.AddSingleton<AbonelikServisi>();

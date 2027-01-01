@@ -69,16 +69,19 @@ public sealed class Menu(
                     case "11":
                         await DenetimGunluguGosterAsync(iptal);
                         break;
-                    case "12" when _ayarlar.CokluSubeAktif:
+                    case "12":
+                        await AnlikUcretSorgulaAsync(iptal);
+                        break;
+                    case "13" when _ayarlar.CokluSubeAktif:
                         AktifSubeDegistir();
                         break;
-                    case "13" when _ayarlar.AbonelikAktif:
+                    case "14" when _ayarlar.AbonelikAktif:
                         await AbonelikOlusturAsync(iptal);
                         break;
-                    case "14" when _ayarlar.AbonelikAktif:
+                    case "15" when _ayarlar.AbonelikAktif:
                         await AbonelikIptalEtAsync(iptal);
                         break;
-                    case "15" when _ayarlar.AbonelikAktif:
+                    case "16" when _ayarlar.AbonelikAktif:
                         await AbonelikleriListeleAsync(iptal);
                         break;
                     default:
@@ -110,17 +113,18 @@ public sealed class Menu(
         Console.WriteLine("9) Ödeme iadesi yap (Makbuz No)");
         Console.WriteLine("10) Ödeme yöntemine göre günlük rapor");
         Console.WriteLine("11) Denetim günlüğünü görüntüle (Son kayıtlar)");
+        Console.WriteLine("12) Plaka ile anlık tahmini ücret sorgula");
 
         if (_ayarlar.CokluSubeAktif)
         {
-            Console.WriteLine("12) Aktif şube değiştir");
+            Console.WriteLine("13) Aktif şube değiştir");
         }
 
         if (_ayarlar.AbonelikAktif)
         {
-            Console.WriteLine("13) Yeni abonelik tanımla (Aylık / Yıllık / VIP)");
-            Console.WriteLine("14) Abonelik iptal et");
-            Console.WriteLine("15) Aktif abonelikleri ve plan özetini listele");
+            Console.WriteLine("14) Yeni abonelik tanımla (Aylık / Yıllık / VIP)");
+            Console.WriteLine("15) Abonelik iptal et");
+            Console.WriteLine("16) Aktif abonelikleri ve plan özetini listele");
         }
 
         Console.WriteLine("0) Çıkış");
@@ -399,6 +403,29 @@ public sealed class Menu(
             Console.WriteLine(
                 $"  [{k.Zaman.ToLocalTime():dd.MM.yyyy HH:mm:ss}] {k.OlayTipi} | {k.SubeKodu} | {plakaBilgisi} | {k.Aciklama}");
         }
+    }
+
+    private async Task AnlikUcretSorgulaAsync(CancellationToken iptal)
+    {
+        Console.Write("Sorgulanacak araç plakası: ");
+        string? plaka = Console.ReadLine();
+        if (string.IsNullOrWhiteSpace(plaka))
+        {
+            Console.WriteLine("Plaka boş olamaz.");
+            return;
+        }
+
+        Sonuc<AnlikUcretOzeti> sonuc = await biletler.AnlikUcretSorgulaAsync(plaka, iptal);
+        string mesaj = sonuc switch
+        {
+            Basarili<AnlikUcretOzeti>(var o) =>
+                $"Plaka: {o.Plaka} ({o.AracTipi}) | Şube: {o.SubeKodu} | Süre: {o.GecenDakika:F1} dk | Anlık Tahmini Ücret: {o.TahminiUcret:F2} TL" +
+                (o.AktifAbonelikPlani is { } plan ? $" | Abonelik: {plan} (%{o.AbonelikIndirimOrani * 100m:F0} indirim)" : string.Empty),
+            Hatali<AnlikUcretOzeti>(var neden) => $"Sorgulanamadı: {neden}",
+            _ => throw new InvalidOperationException("Beklenmeyen sonuç türü."),
+        };
+
+        Console.WriteLine(mesaj);
     }
 
     private async Task AbonelikOlusturAsync(CancellationToken iptal)

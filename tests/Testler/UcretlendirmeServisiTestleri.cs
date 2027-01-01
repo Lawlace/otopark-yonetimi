@@ -149,4 +149,62 @@ public class UcretlendirmeServisiTestleri
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             servis.Hesapla(giris, giris.AddHours(1), AracTipi.Otomobil, abonelikIndirimOrani: gecersizOran));
     }
+
+    [Fact]
+    public void Hafta_sonu_giris_veya_cikista_hafta_sonu_carpani_uygulanir()
+    {
+        UcretlendirmeServisi servis = new(Options.Create(new OtoparkAyarlari
+        {
+            SaatlikUcret = 100m,
+            UcretsizDakika = 15,
+            HaftaSonuCarpani = 1.25m,
+        }));
+
+        // 2026-12-26 Cumartesi -> 1 saat * 100 * 1.25 = 125 TL
+        var cumartesiGiris = new DateTimeOffset(2026, 12, 26, 10, 0, 0, TimeSpan.Zero);
+        decimal ucret = servis.Hesapla(cumartesiGiris, cumartesiGiris.AddMinutes(45), AracTipi.Otomobil);
+
+        Assert.Equal(125m, ucret);
+    }
+
+    [Fact]
+    public void Gunluk_tavan_ucret_aktifken_yirmi_dort_saatlik_dilimler_tavanla_sinirlanir()
+    {
+        UcretlendirmeServisi servis = new(Options.Create(new OtoparkAyarlari
+        {
+            SaatlikUcret = 100m,
+            UcretsizDakika = 15,
+            HaftaSonuCarpani = 1.0m,
+            GunlukTavanUcret = 400m,
+        }));
+
+        var carsambaGiris = new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero);
+
+        // 20 saat normalde 20 * 100 * 0.75 = 1500 TL -> 1 günlük tavan = 400 TL
+        decimal birGun = servis.Hesapla(carsambaGiris, carsambaGiris.AddHours(20), AracTipi.Otomobil);
+        // 30 saat -> 2 günlük dilim tavanı = 2 * 400 = 800 TL
+        decimal ikiGun = servis.Hesapla(carsambaGiris, carsambaGiris.AddHours(30), AracTipi.Otomobil);
+
+        Assert.Equal(400m, birGun);
+        Assert.Equal(800m, ikiGun);
+    }
+
+    [Fact]
+    public void Ozel_ucret_stratejisi_enjekte_edildiginde_servis_o_stratejiyi_kullanir()
+    {
+        var ayarlar = Options.Create(new OtoparkAyarlari());
+        var sabitStrateji = new SabitUcretStratejisi(120m);
+        var servis = new UcretlendirmeServisi(ayarlar, sabitStrateji);
+        var giris = new DateTimeOffset(2026, 12, 23, 10, 0, 0, TimeSpan.Zero);
+
+        decimal indirimli = servis.Hesapla(giris, giris.AddHours(3), AracTipi.Otomobil, abonelikIndirimOrani: 0.50m);
+
+        Assert.Equal(60m, indirimli);
+    }
+
+    private sealed class SabitUcretStratejisi(decimal sabitTutar) : IUcretStratejisi
+    {
+        public decimal BazUcretHesapla(DateTimeOffset girisZamani, DateTimeOffset cikisZamani, AracTipi aracTipi) =>
+            sabitTutar;
+    }
 }

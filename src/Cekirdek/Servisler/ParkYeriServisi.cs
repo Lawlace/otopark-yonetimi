@@ -29,15 +29,9 @@ public sealed class ParkYeriServisi(
         if (!Enum.IsDefined(tip))
             throw new ArgumentOutOfRangeException(nameof(tip), tip, "Geçersiz park yeri tipi.");
 
-        string hedeflenenSube = string.IsNullOrWhiteSpace(subeKodu)
-            ? _ayarlar.VarsayilanSubeKodu
-            : subeKodu.Trim().ToUpperInvariant();
-
-        if (!_ayarlar.CokluSubeAktif &&
-            !hedeflenenSube.Equals(_ayarlar.VarsayilanSubeKodu, StringComparison.OrdinalIgnoreCase))
-        {
-            return new Hatali<ParkYeri>("Çoklu şube yönetimi devre dışı (Otopark:CokluSubeAktif = false).");
-        }
+        string hedeflenenSube = _ayarlar.SubeKoduCozumle(subeKodu);
+        if (!_ayarlar.SubeKullanilabilirMi(hedeflenenSube))
+            return new Hatali<ParkYeri>(OtoparkAyarlari.CokluSubeKapaliMesaji);
 
         string hedeflenenBolge = string.IsNullOrWhiteSpace(bolgeAdi)
             ? _ayarlar.VarsayilanBolgeAdi
@@ -111,24 +105,12 @@ public sealed class ParkYeriServisi(
         if (!Enum.IsDefined(aracTipi))
             throw new ArgumentOutOfRangeException(nameof(aracTipi), aracTipi, "Geçersiz araç tipi.");
 
-        string hedeflenenSube = string.IsNullOrWhiteSpace(subeKodu)
-            ? _ayarlar.VarsayilanSubeKodu
-            : subeKodu.Trim().ToUpperInvariant();
-
-        if (!_ayarlar.CokluSubeAktif &&
-            !hedeflenenSube.Equals(_ayarlar.VarsayilanSubeKodu, StringComparison.OrdinalIgnoreCase))
-        {
-            return new Hatali<ParkYeri>("Çoklu şube yönetimi devre dışı (Otopark:CokluSubeAktif = false).");
-        }
+        string hedeflenenSube = _ayarlar.SubeKoduCozumle(subeKodu);
+        if (!_ayarlar.SubeKullanilabilirMi(hedeflenenSube))
+            return new Hatali<ParkYeri>(OtoparkAyarlari.CokluSubeKapaliMesaji);
 
         IReadOnlyList<ParkYeri> mevcutlar = await _depo.OkuAsync(iptal);
-
-        ParkYeri? uygun = mevcutlar
-            .Where(y => !y.DoluMu && y.SubeKodu.Equals(hedeflenenSube, StringComparison.OrdinalIgnoreCase))
-            .Where(y => AracYerUyumluMu(aracTipi, y.Tip))
-            .OrderBy(y => UyumOnceligi(aracTipi, y.Tip))
-            .ThenBy(y => y.YerNumarasi, StringComparer.Ordinal)
-            .FirstOrDefault();
+        ParkYeri? uygun = UygunBosYerSec(mevcutlar, hedeflenenSube, aracTipi);
 
         if (uygun is null)
             return new Hatali<ParkYeri>($"'{hedeflenenSube}' şubesinde '{aracTipi}' için uygun boş park yeri bulunamadı.");
@@ -140,9 +122,7 @@ public sealed class ParkYeriServisi(
         string? subeKodu = null,
         CancellationToken iptal = default)
     {
-        string hedeflenenSube = string.IsNullOrWhiteSpace(subeKodu)
-            ? _ayarlar.VarsayilanSubeKodu
-            : subeKodu.Trim().ToUpperInvariant();
+        string hedeflenenSube = _ayarlar.SubeKoduCozumle(subeKodu);
 
         IReadOnlyList<ParkYeri> mevcutlar = await _depo.OkuAsync(iptal);
 
@@ -189,6 +169,25 @@ public sealed class ParkYeriServisi(
                 .ThenBy(y => y.BolgeAdi, StringComparer.Ordinal)
                 .ThenBy(y => y.YerNumarasi, StringComparer.Ordinal),
         ];
+    }
+
+    /// <summary>
+    /// Verilen şubedeki boş yerler arasından araç tipine en uygun park yerini öncelik sırasına göre seçer.
+    /// </summary>
+    public static ParkYeri? UygunBosYerSec(
+        IEnumerable<ParkYeri> parkYerleri,
+        string subeKodu,
+        AracTipi aracTipi)
+    {
+        ArgumentNullException.ThrowIfNull(parkYerleri);
+        ArgumentException.ThrowIfNullOrWhiteSpace(subeKodu);
+
+        return parkYerleri
+            .Where(y => !y.DoluMu && y.SubeKodu.Equals(subeKodu, StringComparison.OrdinalIgnoreCase))
+            .Where(y => AracYerUyumluMu(aracTipi, y.Tip))
+            .OrderBy(y => UyumOnceligi(aracTipi, y.Tip))
+            .ThenBy(y => y.YerNumarasi, StringComparer.Ordinal)
+            .FirstOrDefault();
     }
 
     /// <summary>

@@ -4,7 +4,8 @@ using Microsoft.Extensions.Logging;
 namespace Cekirdek.Servisler;
 
 /// <summary>
-/// Denetim kanalındaki kayıtları arka planda tüketerek kalıcı depoya yazar ve denetim raporlarını üretir.
+/// Denetim kanalındaki kayıtları arka planda toplu paketler (batch) halinde tüketerek
+/// disk I/O sayısını azaltır ve denetim raporlarını üretir.
 /// </summary>
 public sealed class DenetimServisi(
     IDenetimKuyrugu kuyruk,
@@ -17,14 +18,14 @@ public sealed class DenetimServisi(
 
     public async Task KuyruguIsleAsync(CancellationToken iptal = default)
     {
-        await foreach (DenetimKaydi kayit in _kuyruk.OkuyucuAsync(iptal))
+        await foreach (IReadOnlyList<DenetimKaydi> paket in _kuyruk.TopluOkuyucuAsync(iptal: iptal))
         {
             IReadOnlyList<DenetimKaydi> mevcutlar = await _depo.OkuAsync(iptal);
-            List<DenetimKaydi> guncelListe = [.. mevcutlar, kayit];
+            List<DenetimKaydi> guncelListe = [.. mevcutlar, .. paket];
             await _depo.YazAsync(guncelListe, iptal);
 
-            _gunluk.LogInformation("Denetim kaydı işlendi: {OlayTipi} | {Sube} | {Aciklama}",
-                kayit.OlayTipi, kayit.SubeKodu, kayit.Aciklama);
+            _gunluk.LogInformation("Denetim paketi işlendi: {PaketAdedi} kayıt eklendi (Toplam: {Toplam})",
+                paket.Count, guncelListe.Count);
         }
     }
 

@@ -36,7 +36,7 @@ public sealed class AbonelikServisi(
         if (!_ayarlar.AbonelikAktif)
             return new Hatali<Abonelik>("Abonelik modülü yapılandırmada devre dışı (Otopark:AbonelikAktif = false).");
 
-        string duzenliPlaka = PlakaDuzenle(plaka);
+        string duzenliPlaka = PlakaYardimcisi.Duzenle(plaka);
         DateTimeOffset simdi = _saat.GetUtcNow();
         IReadOnlyList<Abonelik> mevcutlar = await _depo.OkuAsync(iptal);
 
@@ -87,7 +87,7 @@ public sealed class AbonelikServisi(
         if (!_ayarlar.AbonelikAktif)
             return new Hatali<Abonelik>("Abonelik modülü yapılandırmada devre dışı (Otopark:AbonelikAktif = false).");
 
-        string duzenliPlaka = PlakaDuzenle(plaka);
+        string duzenliPlaka = PlakaYardimcisi.Duzenle(plaka);
         IReadOnlyList<Abonelik> mevcutlar = await _depo.OkuAsync(iptal);
 
         Abonelik? aktif = mevcutlar.FirstOrDefault(a =>
@@ -127,7 +127,7 @@ public sealed class AbonelikServisi(
         if (!_ayarlar.AbonelikAktif)
             return null;
 
-        string duzenliPlaka = PlakaDuzenle(plaka);
+        string duzenliPlaka = PlakaYardimcisi.Duzenle(plaka);
         DateTimeOffset simdi = _saat.GetUtcNow();
         IReadOnlyList<Abonelik> mevcutlar = await _depo.OkuAsync(iptal);
 
@@ -189,7 +189,4 @@ public sealed class AbonelikServisi(
         AbonelikPlani.Vip => 365,
         _ => throw new ArgumentOutOfRangeException(nameof(plan), plan, "Geçersiz abonelik planı."),
     };
-
-    private static string PlakaDuzenle(string plaka) =>
-        string.Join(' ', plaka.Trim().ToUpperInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries));
 }

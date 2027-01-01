@@ -146,4 +146,13 @@ public class ParkYeriServisiTestleri
         ParkYeri eklenen = Assert.IsType<Basarili<ParkYeri>>(izinli).Deger;
         Assert.Equal("SUBE-02", eklenen.SubeKodu);
     }
+
+    [Fact]
+    public void Plaka_yardimcisi_fazla_bosluklari_temizler_ve_bos_degerleri_dogru_yonetir()
+    {
+        Assert.Equal("03 ABC 123", PlakaYardimcisi.Duzenle("  03   abc   123 "));
+        Assert.Null(PlakaYardimcisi.DuzenleVeyaBos("   "));
+        Assert.Null(PlakaYardimcisi.DuzenleVeyaBos(null));
+        Assert.Throws<ArgumentException>(() => PlakaYardimcisi.Duzenle("   "));
+    }
 }

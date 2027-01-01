@@ -254,4 +254,60 @@ public class BiletServisiTestleri
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
             servis.CikisYapAsync("03 ABC 01", (OdemeYontemi)99));
     }
+
+    [Fact]
+    public async Task Anlik_ucret_sorgulama_bileti_kapatmadan_sure_ve_abonelik_indirimli_tutari_doner()
+    {
+        ParkYeri yer = new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-01", ParkYeriTipi.Standart, false);
+        var (servis, abonelikServisi, yerDeposu, _, _, saat) = OrtamKur(
+            [yer],
+            new OtoparkAyarlari { AbonelikAktif = true, SaatlikUcret = 80m });
+
+        _ = await abonelikServisi.AbonelikOlusturAsync("03 SOR 01", "Zeynep", AbonelikPlani.Aylik); // %50 indirim
+        _ = await servis.GirisYapAsync("03 SOR 01", AracTipi.Otomobil);
+        saat.Ilerlet(TimeSpan.FromMinutes(45));
+
+        Sonuc<AnlikUcretOzeti> bulunan = await servis.AnlikUcretSorgulaAsync("03 sor 01");
+        Sonuc<AnlikUcretOzeti> bulunmayan = await servis.AnlikUcretSorgulaAsync("06 YOK 99");
+
+        AnlikUcretOzeti ozet = Assert.IsType<Basarili<AnlikUcretOzeti>>(bulunan).Deger;
+        Assert.Equal("03 SOR 01", ozet.Plaka);
+        Assert.Equal(45.0d, ozet.GecenDakika);
+        Assert.Equal(40m, ozet.TahminiUcret); // 80 TL * %50 = 40 TL
+        Assert.Equal(AbonelikPlani.Aylik, ozet.AktifAbonelikPlani);
+        Assert.True((await yerDeposu.OkuAsync())[0].DoluMu); // park yeri hala dolu
+        Assert.IsType<Hatali<AnlikUcretOzeti>>(bulunmayan);
+    }
+
+    [Fact]
+    public async Task Tek_bos_yer_icin_eszamanli_on_giris_isteginden_yalnizca_biri_basarili_olur()
+    {
+        var gecikme = TimeSpan.FromMilliseconds(10);
+        var yerDeposu = new SahteDepo<ParkYeri>(
+            [new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-01", ParkYeriTipi.Standart, false)],
+            gecikme);
+        var biletDeposu = new SahteDepo<Bilet>(gecikme: gecikme);
+        var odemeDeposu = new SahteDepo<Odeme>();
+        var abonelikDeposu = new SahteDepo<Abonelik>();
+        var secenekler = Options.Create(new OtoparkAyarlari());
+        var saat = new SahteSaat(new DateTimeOffset(2026, 12, 23, 10, 0, 0, TimeSpan.Zero));
+
+        using var servis = new BiletServisi(
+            biletDeposu,
+            yerDeposu,
+            new UcretlendirmeServisi(secenekler),
+            new OdemeServisi(odemeDeposu, saat, NullLogger<OdemeServisi>.Instance),
+            new AbonelikServisi(abonelikDeposu, secenekler, saat, NullLogger<AbonelikServisi>.Instance),
+            secenekler,
+            saat,
+            NullLogger<BiletServisi>.Instance);
+
+        Sonuc<Bilet>[] sonuclar = await Task.WhenAll(
+            Enumerable.Range(1, 10)
+                .Select(i => servis.GirisYapAsync($"03 YRS {i:D2}", AracTipi.Otomobil)));
+
+        Assert.Equal(1, sonuclar.Count(s => s is Basarili<Bilet>));
+        Assert.Equal(9, sonuclar.Count(s => s is Hatali<Bilet>));
+        Assert.Single(await biletDeposu.OkuAsync());
+    }
 }

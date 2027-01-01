@@ -9,7 +9,7 @@ namespace Altyapi;
 // IDepo<T>'nin dosya sürümü: her tip kendi JSON dosyasında durur
 // (Rezervasyon → veri/Rezervasyon.json). Kayıt tipleriniz record olursa
 // System.Text.Json onları kurucularıyla okur.
-public sealed class JsonDepo<T> : IDepo<T>
+public sealed class JsonDepo<T> : IDepo<T>, IDisposable
 {
     private static readonly JsonSerializerOptions Secenekler = new()
     {
@@ -21,6 +21,7 @@ public sealed class JsonDepo<T> : IDepo<T>
     private readonly string _klasor;
     private readonly string _dosya;
     private readonly ILogger<JsonDepo<T>> _gunluk;
+    private readonly SemaphoreSlim _dosyaKilidi = new(1, 1);
 
     public JsonDepo(IOptions<DepoAyarlari> ayarlar, ILogger<JsonDepo<T>> gunluk)
     {
@@ -32,24 +33,43 @@ public sealed class JsonDepo<T> : IDepo<T>
 
     public async Task<IReadOnlyList<T>> OkuAsync(CancellationToken iptal = default)
     {
-        if (!File.Exists(_dosya))
+        await _dosyaKilidi.WaitAsync(iptal);
+        try
         {
-            _gunluk.LogInformation("{Dosya} henüz yok; boş liste dönülüyor", _dosya);
-            return [];
-        }
+            if (!File.Exists(_dosya))
+            {
+                _gunluk.LogInformation("{Dosya} henüz yok; boş liste dönülüyor", _dosya);
+                return [];
+            }
 
-        await using var akis = File.OpenRead(_dosya);
-        var ogeler = await JsonSerializer.DeserializeAsync<List<T>>(akis, Secenekler, iptal);
-        return ogeler ?? [];
+            await using var akis = File.OpenRead(_dosya);
+            var ogeler = await JsonSerializer.DeserializeAsync<List<T>>(akis, Secenekler, iptal);
+            return ogeler ?? [];
+        }
+        finally
+        {
+            _dosyaKilidi.Release();
+        }
     }
 
     public async Task YazAsync(IReadOnlyList<T> ogeler, CancellationToken iptal = default)
     {
         ArgumentNullException.ThrowIfNull(ogeler);
-        Directory.CreateDirectory(_klasor);
 
-        await using var akis = File.Create(_dosya);
-        await JsonSerializer.SerializeAsync(akis, ogeler, Secenekler, iptal);
-        _gunluk.LogInformation("{Sayi} kayıt {Dosya} dosyasına yazıldı", ogeler.Count, _dosya);
+        await _dosyaKilidi.WaitAsync(iptal);
+        try
+        {
+            Directory.CreateDirectory(_klasor);
+
+            await using var akis = File.Create(_dosya);
+            await JsonSerializer.SerializeAsync(akis, ogeler, Secenekler, iptal);
+            _gunluk.LogInformation("{Sayi} kayıt {Dosya} dosyasına yazıldı", ogeler.Count, _dosya);
+        }
+        finally
+        {
+            _dosyaKilidi.Release();
+        }
     }
+
+    public void Dispose() => _dosyaKilidi.Dispose();
 }

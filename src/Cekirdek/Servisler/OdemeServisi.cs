@@ -42,7 +42,7 @@ public sealed class OdemeServisi(
 
         DateTimeOffset simdi = _saat.GetUtcNow();
         Guid odemeId = Guid.NewGuid();
-        string duzenliPlaka = string.Join(' ', plaka.Trim().ToUpperInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        string duzenliPlaka = PlakaYardimcisi.Duzenle(plaka);
         string makbuzNo = string.Create(
             CultureInfo.InvariantCulture,
             $"MKB-{simdi:yyyyMMdd}-{odemeId.ToString("N")[..8].ToUpperInvariant()}");

@@ -174,4 +174,26 @@ public class DenetimServisiTestleri
         Assert.Contains(kayitlar, k => k.OlayTipi == DenetimOlayTipi.OdemeIadesi);
         Assert.Contains(kayitlar, k => k.OlayTipi == DenetimOlayTipi.AbonelikIptalEdildi);
     }
+
+    [Fact]
+    public async Task Hazir_bekleyen_on_bes_kayit_toplu_okumayla_tek_seferde_diske_yazilir()
+    {
+        var (kanal, servis, depo, _) = OrtamKur(kapasite: 32);
+
+        for (int i = 1; i <= 15; i++)
+        {
+            await kanal.KaydetAsync(
+                DenetimOlayTipi.AracGirisi,
+                "SUBE-01",
+                string.Create(CultureInfo.InvariantCulture, $"03 B {i:D2}"),
+                "Toplu yazım testi");
+        }
+
+        kanal.Tamamla();
+        await servis.KuyruguIsleAsync();
+
+        IReadOnlyList<DenetimKaydi> kayitlar = await depo.OkuAsync();
+        Assert.Equal(15, kayitlar.Count);
+        Assert.Equal(1, depo.YazmaSayisi);
+    }
 }

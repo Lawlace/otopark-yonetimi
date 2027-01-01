@@ -16,5 +16,9 @@ public interface IDenetimKuyrugu
 
     IAsyncEnumerable<DenetimKaydi> OkuyucuAsync(CancellationToken iptal = default);
 
+    IAsyncEnumerable<IReadOnlyList<DenetimKaydi>> TopluOkuyucuAsync(
+        int azamiTopluAdet = 32,
+        CancellationToken iptal = default);
+
     void Tamamla();
 }

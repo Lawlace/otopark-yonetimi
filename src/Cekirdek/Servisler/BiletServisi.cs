@@ -6,8 +6,8 @@ using Microsoft.Extensions.Options;
 namespace Cekirdek.Servisler;
 
 /// <summary>
-/// Araç giriş (Check-In), çıkış (Check-Out), aktif bilet sorgulama, günlük ciro raporu
-/// ve kapasite eşiği olaylarını yöneten çekirdek servis.
+/// Araç giriş (Check-In), çıkış (Check-Out), anlık tahmini ücret sorgulama, aktif bilet listeleme,
+/// günlük ciro raporu ve kapasite eşiği olaylarını eşzamanlılık güvenliğiyle yöneten çekirdek servis.
 /// </summary>
 public sealed class BiletServisi(
     IDepo<Bilet> biletDeposu,
@@ -18,7 +18,7 @@ public sealed class BiletServisi(
     IOptions<OtoparkAyarlari> ayarSecenekleri,
     TimeProvider saat,
     ILogger<BiletServisi> gunluk,
-    IDenetimKuyrugu? denetimKuyrugu = null)
+    IDenetimKuyrugu? denetimKuyrugu = null) : IDisposable
 {
     private readonly IDepo<Bilet> _biletDeposu = biletDeposu ?? throw new ArgumentNullException(nameof(biletDeposu));
     private readonly IDepo<ParkYeri> _parkYeriDeposu = parkYeriDeposu ?? throw new ArgumentNullException(nameof(parkYeriDeposu));
@@ -29,6 +29,7 @@ public sealed class BiletServisi(
     private readonly TimeProvider _saat = saat ?? throw new ArgumentNullException(nameof(saat));
     private readonly ILogger<BiletServisi> _gunluk = gunluk ?? throw new ArgumentNullException(nameof(gunluk));
     private readonly IDenetimKuyrugu? _denetimKuyrugu = denetimKuyrugu;
+    private readonly SemaphoreSlim _islemKilidi = new(1, 1);
 
     public event EventHandler<KapasiteDolduOlayi>? KapasiteDoldu;
 
@@ -43,81 +44,72 @@ public sealed class BiletServisi(
         if (!Enum.IsDefined(aracTipi))
             throw new ArgumentOutOfRangeException(nameof(aracTipi), aracTipi, "Geçersiz araç tipi.");
 
-        string duzenliPlaka = PlakaDuzenle(plaka);
-        string hedeflenenSube = string.IsNullOrWhiteSpace(subeKodu)
-            ? _ayarlar.VarsayilanSubeKodu
-            : subeKodu.Trim().ToUpperInvariant();
+        string duzenliPlaka = PlakaYardimcisi.Duzenle(plaka);
+        string hedeflenenSube = _ayarlar.SubeKoduCozumle(subeKodu);
 
-        if (!_ayarlar.CokluSubeAktif &&
-            !hedeflenenSube.Equals(_ayarlar.VarsayilanSubeKodu, StringComparison.OrdinalIgnoreCase))
+        if (!_ayarlar.SubeKullanilabilirMi(hedeflenenSube))
+            return new Hatali<Bilet>(OtoparkAyarlari.CokluSubeKapaliMesaji);
+
+        await _islemKilidi.WaitAsync(iptal);
+        try
         {
-            return new Hatali<Bilet>("Çoklu şube yönetimi devre dışı (Otopark:CokluSubeAktif = false).");
-        }
+            IReadOnlyList<Bilet> biletler = await _biletDeposu.OkuAsync(iptal);
 
-        IReadOnlyList<Bilet> biletler = await _biletDeposu.OkuAsync(iptal);
+            bool zatenIceride = biletler.Any(b =>
+                b.AktifMi && b.Plaka.Equals(duzenliPlaka, StringComparison.OrdinalIgnoreCase));
 
-        bool zatenIceride = biletler.Any(b =>
-            b.AktifMi && b.Plaka.Equals(duzenliPlaka, StringComparison.OrdinalIgnoreCase));
+            if (zatenIceride)
+                return new Hatali<Bilet>($"'{duzenliPlaka}' plakalı araç zaten otoparkta bulunuyor.");
 
-        if (zatenIceride)
-            return new Hatali<Bilet>($"'{duzenliPlaka}' plakalı araç zaten otoparkta bulunuyor.");
+            IReadOnlyList<ParkYeri> parkYerleri = await _parkYeriDeposu.OkuAsync(iptal);
+            ParkYeri? uygunYer = ParkYeriServisi.UygunBosYerSec(parkYerleri, hedeflenenSube, aracTipi);
 
-        IReadOnlyList<ParkYeri> parkYerleri = await _parkYeriDeposu.OkuAsync(iptal);
+            if (uygunYer is null)
+                return new Hatali<Bilet>($"'{hedeflenenSube}' şubesinde '{aracTipi}' için uygun boş park yeri yok.");
 
-        ParkYeri? uygunYer = parkYerleri
-            .Where(y => !y.DoluMu && y.SubeKodu.Equals(hedeflenenSube, StringComparison.OrdinalIgnoreCase))
-            .Where(y => ParkYeriServisi.AracYerUyumluMu(aracTipi, y.Tip))
-            .OrderBy(y => (aracTipi, y.Tip) switch
+            ParkYeri doluYer = uygunYer with { DoluMu = true };
+            List<ParkYeri> guncelYerler =
+            [
+                .. parkYerleri.Select(y => y.Id == uygunYer.Id ? doluYer : y),
+            ];
+
+            var yeniBilet = new Bilet(
+                Id: Guid.NewGuid(),
+                Plaka: duzenliPlaka,
+                AracTipi: aracTipi,
+                ParkYeriId: uygunYer.Id,
+                SubeKodu: hedeflenenSube,
+                GirisZamani: _saat.GetUtcNow(),
+                CikisZamani: null,
+                HesaplananUcret: 0m,
+                AktifMi: true);
+
+            List<Bilet> guncelBiletler = [.. biletler, yeniBilet];
+
+            await _parkYeriDeposu.YazAsync(guncelYerler, iptal);
+            await _biletDeposu.YazAsync(guncelBiletler, iptal);
+
+            _gunluk.LogInformation("Araç girişi yapıldı: {Plaka} ({AracTipi}) -> {Sube}/{Yer}",
+                yeniBilet.Plaka, yeniBilet.AracTipi, hedeflenenSube, uygunYer.YerNumarasi);
+
+            if (_denetimKuyrugu is not null)
             {
-                (AracTipi.Engelli, ParkYeriTipi.Engelli) => 0,
-                (AracTipi.Elektrikli, ParkYeriTipi.Elektrikli) => 0,
-                (AracTipi.Otomobil or AracTipi.Suv or AracTipi.Motosiklet, ParkYeriTipi.Standart) => 0,
-                _ => 1,
-            })
-            .ThenBy(y => y.YerNumarasi, StringComparer.Ordinal)
-            .FirstOrDefault();
+                await _denetimKuyrugu.KaydetAsync(
+                    DenetimOlayTipi.AracGirisi,
+                    hedeflenenSube,
+                    yeniBilet.Plaka,
+                    $"Giriş: {uygunYer.BolgeAdi}/{uygunYer.YerNumarasi} ({aracTipi})",
+                    iptal);
+            }
 
-        if (uygunYer is null)
-            return new Hatali<Bilet>($"'{hedeflenenSube}' şubesinde '{aracTipi}' için uygun boş park yeri yok.");
+            await KapasiteEsiginiDenetleAsync(hedeflenenSube, guncelYerler, iptal);
 
-        ParkYeri doluYer = uygunYer with { DoluMu = true };
-        List<ParkYeri> guncelYerler =
-        [
-            .. parkYerleri.Select(y => y.Id == uygunYer.Id ? doluYer : y),
-        ];
-
-        var yeniBilet = new Bilet(
-            Id: Guid.NewGuid(),
-            Plaka: duzenliPlaka,
-            AracTipi: aracTipi,
-            ParkYeriId: uygunYer.Id,
-            SubeKodu: hedeflenenSube,
-            GirisZamani: _saat.GetUtcNow(),
-            CikisZamani: null,
-            HesaplananUcret: 0m,
-            AktifMi: true);
-
-        List<Bilet> guncelBiletler = [.. biletler, yeniBilet];
-
-        await _parkYeriDeposu.YazAsync(guncelYerler, iptal);
-        await _biletDeposu.YazAsync(guncelBiletler, iptal);
-
-        _gunluk.LogInformation("Araç girişi yapıldı: {Plaka} ({AracTipi}) -> {Sube}/{Yer}",
-            yeniBilet.Plaka, yeniBilet.AracTipi, hedeflenenSube, uygunYer.YerNumarasi);
-
-        if (_denetimKuyrugu is not null)
-        {
-            await _denetimKuyrugu.KaydetAsync(
-                DenetimOlayTipi.AracGirisi,
-                hedeflenenSube,
-                yeniBilet.Plaka,
-                $"Giriş: {uygunYer.BolgeAdi}/{uygunYer.YerNumarasi} ({aracTipi})",
-                iptal);
+            return new Basarili<Bilet>(yeniBilet);
         }
-
-        await KapasiteEsiginiDenetleAsync(hedeflenenSube, guncelYerler, iptal);
-
-        return new Basarili<Bilet>(yeniBilet);
+        finally
+        {
+            _islemKilidi.Release();
+        }
     }
 
     public async Task<Sonuc<CikisMakbuzu>> CikisYapAsync(
@@ -131,80 +123,132 @@ public sealed class BiletServisi(
         if (!Enum.IsDefined(odemeYontemi))
             throw new ArgumentOutOfRangeException(nameof(odemeYontemi), odemeYontemi, "Geçersiz ödeme yöntemi.");
 
-        string duzenliPlaka = PlakaDuzenle(plaka);
+        string duzenliPlaka = PlakaYardimcisi.Duzenle(plaka);
+
+        await _islemKilidi.WaitAsync(iptal);
+        try
+        {
+            IReadOnlyList<Bilet> biletler = await _biletDeposu.OkuAsync(iptal);
+
+            Bilet? aktifBilet = biletler.FirstOrDefault(b =>
+                b.AktifMi && b.Plaka.Equals(duzenliPlaka, StringComparison.OrdinalIgnoreCase));
+
+            if (aktifBilet is null)
+                return new Hatali<CikisMakbuzu>($"'{duzenliPlaka}' plakası için aktif park bileti bulunamadı.");
+
+            Abonelik? aktifAbonelik = await _abonelikServisi.AktifAbonelikBulAsync(aktifBilet.Plaka, iptal);
+            if (odemeYontemi == OdemeYontemi.Abonelik && aktifAbonelik is null)
+            {
+                return new Hatali<CikisMakbuzu>(
+                    $"'{duzenliPlaka}' plakası için geçerli aktif abonelik bulunmadığından abonelik ödeme yöntemi kullanılamaz.");
+            }
+
+            decimal indirimOrani = aktifAbonelik?.IndirimOrani ?? 0m;
+            DateTimeOffset cikisZamani = _saat.GetUtcNow();
+            decimal ucret = _ucretlendirme.Hesapla(
+                aktifBilet.GirisZamani,
+                cikisZamani,
+                aktifBilet.AracTipi,
+                kayipBiletMi,
+                indirimOrani);
+
+            Sonuc<Odeme> odemeSonucu = await _odemeServisi.OdemeAlAsync(
+                aktifBilet.Id,
+                aktifBilet.Plaka,
+                ucret,
+                odemeYontemi,
+                iptal);
+
+            if (odemeSonucu is Hatali<Odeme>(var odemeHatasi))
+                return new Hatali<CikisMakbuzu>(odemeHatasi);
+
+            Odeme odeme = ((Basarili<Odeme>)odemeSonucu).Deger;
+
+            Bilet kapananBilet = aktifBilet with
+            {
+                CikisZamani = cikisZamani,
+                HesaplananUcret = ucret,
+                AktifMi = false,
+                KayipBiletMi = kayipBiletMi,
+            };
+
+            IReadOnlyList<ParkYeri> parkYerleri = await _parkYeriDeposu.OkuAsync(iptal);
+            List<ParkYeri> guncelYerler =
+            [
+                .. parkYerleri.Select(y => y.Id == aktifBilet.ParkYeriId ? y with { DoluMu = false } : y),
+            ];
+
+            List<Bilet> guncelBiletler =
+            [
+                .. biletler.Select(b => b.Id == aktifBilet.Id ? kapananBilet : b),
+            ];
+
+            await _biletDeposu.YazAsync(guncelBiletler, iptal);
+            await _parkYeriDeposu.YazAsync(guncelYerler, iptal);
+
+            _gunluk.LogInformation("Araç çıkışı yapıldı: {Plaka} | Ücret: {Ucret:F2} TL | İndirim: %{Indirim:F0} | Makbuz: {MakbuzNo} | Kayıp Bilet: {Kayip}",
+                kapananBilet.Plaka, kapananBilet.HesaplananUcret, indirimOrani * 100m, odeme.MakbuzNo, kayipBiletMi);
+
+            if (_denetimKuyrugu is not null)
+            {
+                await _denetimKuyrugu.KaydetAsync(
+                    DenetimOlayTipi.AracCikisi,
+                    kapananBilet.SubeKodu,
+                    kapananBilet.Plaka,
+                    string.Create(CultureInfo.InvariantCulture, $"Çıkış: {kapananBilet.HesaplananUcret:F2} TL | Makbuz: {odeme.MakbuzNo}") +
+                    (kayipBiletMi ? " [KAYIP BİLET]" : string.Empty),
+                    iptal);
+            }
+
+            return new Basarili<CikisMakbuzu>(new CikisMakbuzu(kapananBilet, odeme, indirimOrani));
+        }
+        finally
+        {
+            _islemKilidi.Release();
+        }
+    }
+
+    public async Task<Sonuc<AnlikUcretOzeti>> AnlikUcretSorgulaAsync(
+        string plaka,
+        CancellationToken iptal = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(plaka);
+
+        string duzenliPlaka = PlakaYardimcisi.Duzenle(plaka);
         IReadOnlyList<Bilet> biletler = await _biletDeposu.OkuAsync(iptal);
 
         Bilet? aktifBilet = biletler.FirstOrDefault(b =>
             b.AktifMi && b.Plaka.Equals(duzenliPlaka, StringComparison.OrdinalIgnoreCase));
 
         if (aktifBilet is null)
-            return new Hatali<CikisMakbuzu>($"'{duzenliPlaka}' plakası için aktif park bileti bulunamadı.");
+            return new Hatali<AnlikUcretOzeti>($"'{duzenliPlaka}' plakası için aktif park bileti bulunamadı.");
 
+        DateTimeOffset sorguZamani = _saat.GetUtcNow();
         Abonelik? aktifAbonelik = await _abonelikServisi.AktifAbonelikBulAsync(aktifBilet.Plaka, iptal);
-        if (odemeYontemi == OdemeYontemi.Abonelik && aktifAbonelik is null)
-        {
-            return new Hatali<CikisMakbuzu>(
-                $"'{duzenliPlaka}' plakası için geçerli aktif abonelik bulunmadığından abonelik ödeme yöntemi kullanılamaz.");
-        }
-
         decimal indirimOrani = aktifAbonelik?.IndirimOrani ?? 0m;
-        DateTimeOffset cikisZamani = _saat.GetUtcNow();
-        decimal ucret = _ucretlendirme.Hesapla(
+
+        DateTimeOffset gecerliSorguZamani = sorguZamani < aktifBilet.GirisZamani
+            ? aktifBilet.GirisZamani
+            : sorguZamani;
+
+        double gecenDakika = Math.Round((gecerliSorguZamani - aktifBilet.GirisZamani).TotalMinutes, 1);
+        decimal tahminiUcret = _ucretlendirme.Hesapla(
             aktifBilet.GirisZamani,
-            cikisZamani,
+            gecerliSorguZamani,
             aktifBilet.AracTipi,
-            kayipBiletMi,
-            indirimOrani);
+            kayipBiletMi: false,
+            abonelikIndirimOrani: indirimOrani);
 
-        Sonuc<Odeme> odemeSonucu = await _odemeServisi.OdemeAlAsync(
-            aktifBilet.Id,
-            aktifBilet.Plaka,
-            ucret,
-            odemeYontemi,
-            iptal);
-
-        if (odemeSonucu is Hatali<Odeme>(var odemeHatasi))
-            return new Hatali<CikisMakbuzu>(odemeHatasi);
-
-        Odeme odeme = ((Basarili<Odeme>)odemeSonucu).Deger;
-
-        Bilet kapananBilet = aktifBilet with
-        {
-            CikisZamani = cikisZamani,
-            HesaplananUcret = ucret,
-            AktifMi = false,
-            KayipBiletMi = kayipBiletMi,
-        };
-
-        IReadOnlyList<ParkYeri> parkYerleri = await _parkYeriDeposu.OkuAsync(iptal);
-        List<ParkYeri> guncelYerler =
-        [
-            .. parkYerleri.Select(y => y.Id == aktifBilet.ParkYeriId ? y with { DoluMu = false } : y),
-        ];
-
-        List<Bilet> guncelBiletler =
-        [
-            .. biletler.Select(b => b.Id == aktifBilet.Id ? kapananBilet : b),
-        ];
-
-        await _biletDeposu.YazAsync(guncelBiletler, iptal);
-        await _parkYeriDeposu.YazAsync(guncelYerler, iptal);
-
-        _gunluk.LogInformation("Araç çıkışı yapıldı: {Plaka} | Ücret: {Ucret:F2} TL | İndirim: %{Indirim:F0} | Makbuz: {MakbuzNo} | Kayıp Bilet: {Kayip}",
-            kapananBilet.Plaka, kapananBilet.HesaplananUcret, indirimOrani * 100m, odeme.MakbuzNo, kayipBiletMi);
-
-        if (_denetimKuyrugu is not null)
-        {
-            await _denetimKuyrugu.KaydetAsync(
-                DenetimOlayTipi.AracCikisi,
-                kapananBilet.SubeKodu,
-                kapananBilet.Plaka,
-                string.Create(CultureInfo.InvariantCulture, $"Çıkış: {kapananBilet.HesaplananUcret:F2} TL | Makbuz: {odeme.MakbuzNo}") +
-                (kayipBiletMi ? " [KAYIP BİLET]" : string.Empty),
-                iptal);
-        }
-
-        return new Basarili<CikisMakbuzu>(new CikisMakbuzu(kapananBilet, odeme, indirimOrani));
+        return new Basarili<AnlikUcretOzeti>(new AnlikUcretOzeti(
+            Plaka: aktifBilet.Plaka,
+            AracTipi: aktifBilet.AracTipi,
+            SubeKodu: aktifBilet.SubeKodu,
+            GirisZamani: aktifBilet.GirisZamani,
+            SorguZamani: gecerliSorguZamani,
+            GecenDakika: gecenDakika,
+            TahminiUcret: tahminiUcret,
+            AktifAbonelikPlani: aktifAbonelik?.Plan,
+            AbonelikIndirimOrani: indirimOrani));
     }
 
     public async Task<IReadOnlyList<Bilet>> AktifBiletleriListeleAsync(
@@ -256,6 +300,8 @@ public sealed class BiletServisi(
         return new GunlukCiroOzeti(tarih, gununBiletleri.Count, toplamCiro, ortalamaDakika, dagilim);
     }
 
+    public void Dispose() => _islemKilidi.Dispose();
+
     private async Task KapasiteEsiginiDenetleAsync(
         string subeKodu,
         IReadOnlyList<ParkYeri> yerler,
@@ -297,7 +343,4 @@ public sealed class BiletServisi(
             }
         }
     }
-
-    private static string PlakaDuzenle(string plaka) =>
-        string.Join(' ', plaka.Trim().ToUpperInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries));
 }
