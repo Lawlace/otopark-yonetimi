@@ -155,4 +155,69 @@ public class ParkYeriServisiTestleri
         Assert.Null(PlakaYardimcisi.DuzenleVeyaBos(null));
         Assert.Throws<ArgumentException>(() => PlakaYardimcisi.Duzenle("   "));
     }
+
+    [Fact]
+    public async Task Tum_yerleri_listele_sube_filtreli_ve_sirali_doner()
+    {
+        List<ParkYeri> yerler =
+        [
+            new(Guid.NewGuid(), "SUBE-02", "1. Kat", "B-02", ParkYeriTipi.Standart, false),
+            new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-02", ParkYeriTipi.Standart, false),
+            new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-01", ParkYeriTipi.Vip, true),
+        ];
+        ParkYeriServisi servis = ServisOlustur(yerler);
+
+        IReadOnlyList<ParkYeri> tumu = await servis.TumYerleriListeleAsync();
+        IReadOnlyList<ParkYeri> sube1 = await servis.TumYerleriListeleAsync("sube-01");
+
+        Assert.Equal(3, tumu.Count);
+        Assert.Equal(["A-01", "A-02", "B-02"], tumu.Select(y => y.YerNumarasi));
+        Assert.Equal(2, sube1.Count);
+        Assert.All(sube1, y => Assert.Equal("SUBE-01", y.SubeKodu));
+    }
+
+    [Fact]
+    public async Task Engelli_ve_otomobil_araclar_icin_oncelikli_ve_yedek_yer_secimi_dogru_calisir()
+    {
+        List<ParkYeri> yerler =
+        [
+            new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-01", ParkYeriTipi.Standart, false),
+            new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "E-01", ParkYeriTipi.Engelli, false),
+            new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "V-01", ParkYeriTipi.Vip, false),
+        ];
+
+        ParkYeriServisi ilkServis = ServisOlustur(yerler);
+        Assert.Equal("E-01", Assert.IsType<Basarili<ParkYeri>>(await ilkServis.UygunYerBulAsync(AracTipi.Engelli)).Deger.YerNumarasi);
+        Assert.Equal("A-01", Assert.IsType<Basarili<ParkYeri>>(await ilkServis.UygunYerBulAsync(AracTipi.Otomobil)).Deger.YerNumarasi);
+
+        // Engelli ve Standart yerler dolduğunda: Otomobil VIP yere düşer, Engelli için uygun yer kalmaz
+        List<ParkYeri> doluYerler =
+        [
+            yerler[0] with { DoluMu = true },
+            yerler[1] with { DoluMu = true },
+            yerler[2],
+        ];
+        ParkYeriServisi yedekServis = ServisOlustur(doluYerler);
+        Assert.Equal("V-01", Assert.IsType<Basarili<ParkYeri>>(await yedekServis.UygunYerBulAsync(AracTipi.Otomobil)).Deger.YerNumarasi);
+        Assert.IsType<Hatali<ParkYeri>>(await yedekServis.UygunYerBulAsync(AracTipi.Engelli));
+
+        // Yalnızca Engelli yeri doluyken Engelli araç Standart yere düşer
+        ParkYeriServisi engelliYedekServis = ServisOlustur([yerler[0], yerler[1] with { DoluMu = true }]);
+        Assert.Equal("A-01", Assert.IsType<Basarili<ParkYeri>>(await engelliYedekServis.UygunYerBulAsync(AracTipi.Engelli)).Deger.YerNumarasi);
+    }
+
+    [Fact]
+    public async Task Gecersiz_enum_ve_iptal_edilmis_token_uygun_istisnalari_firlatir()
+    {
+        ParkYeriServisi servis = ServisOlustur();
+        using var iptalKaynagi = new CancellationTokenSource();
+        await iptalKaynagi.CancelAsync();
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            servis.ParkYeriEkleAsync("A-01", (ParkYeriTipi)99));
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            servis.UygunYerBulAsync((AracTipi)99));
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            servis.TumYerleriListeleAsync(iptal: iptalKaynagi.Token));
+    }
 }

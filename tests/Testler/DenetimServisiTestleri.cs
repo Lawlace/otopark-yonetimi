@@ -9,6 +9,8 @@ namespace Testler;
 
 public class DenetimServisiTestleri
 {
+    private static readonly TimeSpan TestZamanAsimi = TimeSpan.FromSeconds(5);
+
     private static (DenetimKanali Kanal, DenetimServisi Servis, SahteDepo<DenetimKaydi> Depo, SahteSaat Saat)
         OrtamKur(int kapasite = 32)
     {
@@ -30,7 +32,7 @@ public class DenetimServisiTestleri
         await kanal.KaydetAsync(DenetimOlayTipi.KapasiteUyarisi, "SUBE-01", null, "Doluluk %90 eşiğini aştı.");
         kanal.Tamamla();
 
-        await tuketiciGorevi;
+        await tuketiciGorevi.WaitAsync(TestZamanAsimi);
 
         IReadOnlyList<DenetimKaydi> kayitlar = await depo.OkuAsync();
         Assert.Equal(2, kayitlar.Count);
@@ -53,9 +55,9 @@ public class DenetimServisiTestleri
                 "Eşzamanlı giriş").AsTask())
             .ToArray();
 
-        await Task.WhenAll(ureticiler);
+        await Task.WhenAll(ureticiler).WaitAsync(TestZamanAsimi);
         kanal.Tamamla();
-        await tuketiciGorevi;
+        await tuketiciGorevi.WaitAsync(TestZamanAsimi);
 
         IReadOnlyList<DenetimKaydi> kayitlar = await depo.OkuAsync();
         Assert.Equal(20, kayitlar.Count);
@@ -105,7 +107,7 @@ public class DenetimServisiTestleri
         await kanal.KaydetAsync(DenetimOlayTipi.OdemeAlindi, "SUBE-01", "03 A 01", "Ödeme alındı");
         kanal.Tamamla();
 
-        await tuketiciGorevi;
+        await tuketiciGorevi.WaitAsync(TestZamanAsimi);
 
         IReadOnlyList<DenetimKaydi> sonIki = await servis.SonKayitlariGetirAsync(adet: 2);
         Assert.Equal(2, sonIki.Count);
@@ -162,7 +164,7 @@ public class DenetimServisiTestleri
         _ = await abonelikServisi.AbonelikIptalEtAsync("03 DEN 01");
 
         kanal.Tamamla();
-        await tuketiciGorevi;
+        await tuketiciGorevi.WaitAsync(TestZamanAsimi);
 
         IReadOnlyList<DenetimKaydi> kayitlar = await denetimDeposu.OkuAsync();
         Assert.Equal(7, kayitlar.Count);
@@ -190,10 +192,35 @@ public class DenetimServisiTestleri
         }
 
         kanal.Tamamla();
-        await servis.KuyruguIsleAsync();
+        await servis.KuyruguIsleAsync().WaitAsync(TestZamanAsimi);
 
         IReadOnlyList<DenetimKaydi> kayitlar = await depo.OkuAsync();
         Assert.Equal(15, kayitlar.Count);
         Assert.Equal(1, depo.YazmaSayisi);
+    }
+
+    [Fact]
+    public async Task Tekil_okuyucu_ve_gecersiz_toplu_adet_siniri_dogru_calisir()
+    {
+        var (kanal, _, _, _) = OrtamKur();
+
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+        {
+            await foreach (IReadOnlyList<DenetimKaydi> _ in kanal.TopluOkuyucuAsync(azamiTopluAdet: 0))
+            {
+            }
+        });
+
+        await kanal.KaydetAsync(DenetimOlayTipi.AracGirisi, "SUBE-01", "03 TK 01", "Tekil okuma");
+        kanal.Tamamla();
+
+        List<DenetimKaydi> okunanlar = [];
+        await foreach (DenetimKaydi k in kanal.OkuyucuAsync())
+        {
+            okunanlar.Add(k);
+        }
+
+        Assert.Single(okunanlar);
+        Assert.Equal("03 TK 01", okunanlar[0].Plaka);
     }
 }

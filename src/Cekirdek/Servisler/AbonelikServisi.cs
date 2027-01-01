@@ -41,8 +41,7 @@ public sealed class AbonelikServisi(
         IReadOnlyList<Abonelik> mevcutlar = await _depo.OkuAsync(iptal);
 
         bool zatenAktif = mevcutlar.Any(a =>
-            a.AktifMi &&
-            a.BitisTarihi >= simdi &&
+            a.GecerliMi(simdi) &&
             a.Plaka.Equals(duzenliPlaka, StringComparison.OrdinalIgnoreCase));
 
         if (zatenAktif)
@@ -132,9 +131,7 @@ public sealed class AbonelikServisi(
         IReadOnlyList<Abonelik> mevcutlar = await _depo.OkuAsync(iptal);
 
         return mevcutlar.FirstOrDefault(a =>
-            a.AktifMi &&
-            a.BaslangicTarihi <= simdi &&
-            a.BitisTarihi >= simdi &&
+            a.GecerliMi(simdi) &&
             a.Plaka.Equals(duzenliPlaka, StringComparison.OrdinalIgnoreCase));
     }
 
@@ -149,7 +146,7 @@ public sealed class AbonelikServisi(
         return
         [
             .. mevcutlar
-                .Where(a => a.AktifMi && a.BitisTarihi >= simdi)
+                .Where(a => a.GecerliMi(simdi))
                 .OrderBy(a => a.BitisTarihi)
                 .ThenBy(a => a.Plaka, StringComparer.Ordinal),
         ];
@@ -166,7 +163,7 @@ public sealed class AbonelikServisi(
         return
         [
             .. mevcutlar
-                .Where(a => a.AktifMi && a.BitisTarihi >= simdi)
+                .Where(a => a.GecerliMi(simdi))
                 .GroupBy(a => a.Plan)
                 .OrderByDescending(g => g.Count())
                 .ThenBy(g => g.Key)

@@ -1,4 +1,4 @@
-﻿using Altyapi;
+using Altyapi;
 using Cekirdek;
 using Cekirdek.Servisler;
 using Microsoft.Extensions.DependencyInjection;

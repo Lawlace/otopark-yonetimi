@@ -127,4 +127,24 @@ public class AbonelikServisiTestleri
         Assert.Equal(AbonelikPlani.Vip, ozet[0].Plan);
         Assert.Equal(2, ozet[0].AktifAdet);
     }
+
+    [Fact]
+    public async Task Aktif_abonelikleri_listele_kapali_modulde_bos_doner_acikken_gecerlileri_siralar()
+    {
+        var (kapaliServis, _, _) = OrtamKur(abonelikAktif: false);
+        Assert.Empty(await kapaliServis.AktifAbonelikleriListeleAsync());
+        Assert.Empty(await kapaliServis.PlanBazliOzetGetirAsync());
+
+        var (servis, _, saat) = OrtamKur(abonelikAktif: true);
+        _ = await servis.AbonelikOlusturAsync("03 YIL 01", "M1", AbonelikPlani.Yillik); // 365 gün
+        _ = await servis.AbonelikOlusturAsync("03 AYL 01", "M2", AbonelikPlani.Aylik);  // 30 gün (daha erken biter)
+        _ = await servis.AbonelikOlusturAsync("03 IPT 01", "M3", AbonelikPlani.Vip);
+        _ = await servis.AbonelikIptalEtAsync("03 IPT 01");
+
+        IReadOnlyList<Abonelik> aktifler = await servis.AktifAbonelikleriListeleAsync();
+
+        Assert.Equal(["03 AYL 01", "03 YIL 01"], aktifler.Select(a => a.Plaka));
+        Assert.False(aktifler[0].GecerliMi(saat.GetUtcNow().AddDays(-1))); // başlangıçtan önce geçersiz
+        Assert.True(aktifler[0].GecerliMi(saat.GetUtcNow()));
+    }
 }

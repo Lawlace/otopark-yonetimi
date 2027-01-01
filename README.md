@@ -57,7 +57,7 @@ flowchart LR
 | `src/Cekirdek` | Alan kayıtları (`ParkYeri`, `Bilet`, `Odeme`, `Abonelik`, `DenetimKaydi`, `CikisMakbuzu`, `AnlikUcretOzeti` ve rapor özetleri), ayarlar (`OtoparkAyarlari`), ortak doğrulama (`PlakaYardimcisi`), `IDepo<T>`, `IUcretStratejisi`, `IDenetimKuyrugu`, `Sonuc<T>` ve servisler (`ParkYeriServisi`, `BiletServisi`, `StandartTarifeStratejisi`, `UcretlendirmeServisi`, `OdemeServisi`, `AbonelikServisi`, `DenetimKanali`, `DenetimServisi`) |
 | `src/Altyapi` | Eşzamanlı dosya erişim kilitli jenerik JSON dosya deposu (`JsonDepo<T>`) ve depo klasör ayarları (`DepoAyarlari`) |
 | `src/Uygulama` | Özellik bayrağı duyarlı konsol menüsü (`Menu`, `KapasiteDoldu` olay aboneliği), arka plan kanal tüketicisi (`DenetimArkaPlanServisi`), Generic Host DI kayıtları (`Program.cs`) ve `appsettings.json` |
-| `tests/Testler` | Dosya sistemine dokunmayan bellek içi sahte nesneler (`SahteDepo<T>`, `SahteSaat`) ile yazılmış 74 xUnit birim, eşzamanlılık ve entegrasyon testi |
+| `tests/Testler` | Dosya sistemine dokunmayan bellek içi sahte nesneler (`SahteDepo<T>`, `SahteSaat`) ile yazılmış 82 xUnit birim, eşzamanlılık ve entegrasyon testi |
 
 ---
 

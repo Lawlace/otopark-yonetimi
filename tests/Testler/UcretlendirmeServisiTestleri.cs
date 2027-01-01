@@ -202,6 +202,20 @@ public class UcretlendirmeServisiTestleri
         Assert.Equal(60m, indirimli);
     }
 
+    [Fact]
+    public void On_iki_saat_ustu_kalista_en_yuksek_sure_indirimi_ve_gecersiz_arac_tipinde_istisna_uygulanir()
+    {
+        UcretlendirmeServisi servis = ServisOlustur(saatlikUcret: 100m, ucretsizDakika: 15);
+        var giris = new DateTimeOffset(2026, 12, 23, 8, 0, 0, TimeSpan.Zero);
+
+        // 16 saat -> > 12 kademesi (0.75) -> 16 * 100 * 0.75 = 1200 TL
+        decimal onAltiSaat = servis.Hesapla(giris, giris.AddHours(16), AracTipi.Otomobil);
+
+        Assert.Equal(1200m, onAltiSaat);
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            servis.Hesapla(giris, giris.AddHours(1), (AracTipi)99));
+    }
+
     private sealed class SabitUcretStratejisi(decimal sabitTutar) : IUcretStratejisi
     {
         public decimal BazUcretHesapla(DateTimeOffset girisZamani, DateTimeOffset cikisZamani, AracTipi aracTipi) =>

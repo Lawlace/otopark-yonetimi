@@ -11,7 +11,14 @@ public sealed record Abonelik(
     decimal IndirimOrani,
     DateTimeOffset BaslangicTarihi,
     DateTimeOffset BitisTarihi,
-    bool AktifMi);
+    bool AktifMi)
+{
+    /// <summary>
+    /// Aboneliğin iptal edilmemiş ve verilen zaman noktasında geçerlilik aralığında olduğunu denetler.
+    /// </summary>
+    public bool GecerliMi(DateTimeOffset zaman) =>
+        AktifMi && BaslangicTarihi <= zaman && BitisTarihi >= zaman;
+}
 
 public sealed record AbonelikPlanOzeti(
     AbonelikPlani Plan,

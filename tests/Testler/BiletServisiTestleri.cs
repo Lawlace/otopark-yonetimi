@@ -304,10 +304,50 @@ public class BiletServisiTestleri
 
         Sonuc<Bilet>[] sonuclar = await Task.WhenAll(
             Enumerable.Range(1, 10)
-                .Select(i => servis.GirisYapAsync($"03 YRS {i:D2}", AracTipi.Otomobil)));
+                .Select(i => servis.GirisYapAsync($"03 YRS {i:D2}", AracTipi.Otomobil)))
+            .WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal(1, sonuclar.Count(s => s is Basarili<Bilet>));
         Assert.Equal(9, sonuclar.Count(s => s is Hatali<Bilet>));
         Assert.Single(await biletDeposu.OkuAsync());
+    }
+
+    [Fact]
+    public async Task Aktif_biletleri_listele_kapananlari_haric_tutar_subeye_gore_filtreler_ve_siralar()
+    {
+        List<ParkYeri> yerler =
+        [
+            new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-01", ParkYeriTipi.Standart, false),
+            new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-02", ParkYeriTipi.Standart, false),
+            new(Guid.NewGuid(), "SUBE-02", "1. Kat", "B-01", ParkYeriTipi.Standart, false),
+        ];
+        var (servis, _, _, _, _, saat) = OrtamKur(yerler, new OtoparkAyarlari { CokluSubeAktif = true });
+
+        _ = await servis.GirisYapAsync("03 A 01", AracTipi.Otomobil, "SUBE-01");
+        saat.Ilerlet(TimeSpan.FromMinutes(10));
+        _ = await servis.GirisYapAsync("03 A 02", AracTipi.Suv, "SUBE-01");
+        saat.Ilerlet(TimeSpan.FromMinutes(10));
+        _ = await servis.GirisYapAsync("03 B 01", AracTipi.Elektrikli, "SUBE-02");
+        _ = await servis.CikisYapAsync("03 A 01"); // kapatıldı -> aktif listeden düşmeli
+
+        IReadOnlyList<Bilet> tumAktifler = await servis.AktifBiletleriListeleAsync();
+        IReadOnlyList<Bilet> sube1Aktifler = await servis.AktifBiletleriListeleAsync("sube-01");
+
+        Assert.Equal(["03 A 02", "03 B 01"], tumAktifler.Select(b => b.Plaka));
+        Assert.Single(sube1Aktifler);
+        Assert.Equal("03 A 02", sube1Aktifler[0].Plaka);
+    }
+
+    [Fact]
+    public async Task Iptal_edilmis_token_ile_bilet_islemleri_operation_canceled_exception_firlatir()
+    {
+        var (servis, _, _, _, _, _) = OrtamKur();
+        using var iptalKaynagi = new CancellationTokenSource();
+        await iptalKaynagi.CancelAsync();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            servis.GirisYapAsync("03 IPT 01", AracTipi.Otomobil, iptal: iptalKaynagi.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            servis.AktifBiletleriListeleAsync(iptal: iptalKaynagi.Token));
     }
 }

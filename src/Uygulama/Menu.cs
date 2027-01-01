@@ -17,7 +17,7 @@ public sealed class Menu(
     ILogger<Menu> gunluk)
 {
     private readonly OtoparkAyarlari _ayarlar = (ayarSecenekleri ?? throw new ArgumentNullException(nameof(ayarSecenekleri))).Value;
-    private string _aktifSubeKodu = (ayarSecenekleri ?? throw new ArgumentNullException(nameof(ayarSecenekleri))).Value.VarsayilanSubeKodu;
+    private string _aktifSubeKodu = ayarSecenekleri.Value.VarsayilanSubeKodu;
 
     public async Task CalistirAsync(CancellationToken iptal)
     {
@@ -139,29 +139,23 @@ public sealed class Menu(
 
     private void AktifSubeDegistir()
     {
-        Console.Write($"Yeni aktif şube kodu (mevcut: {_aktifSubeKodu}): ");
-        string? girilen = Console.ReadLine();
-        if (string.IsNullOrWhiteSpace(girilen))
-        {
-            Console.WriteLine("Şube kodu boş olamaz.");
+        string? girilen = ZorunluMetinOku(
+            $"Yeni aktif şube kodu (mevcut: {_aktifSubeKodu}): ",
+            "Şube kodu boş olamaz.");
+        if (girilen is null)
             return;
-        }
 
-        _aktifSubeKodu = girilen.Trim().ToUpperInvariant();
+        _aktifSubeKodu = girilen.ToUpperInvariant();
         Console.WriteLine($"Aktif şube '{_aktifSubeKodu}' olarak değiştirildi.");
     }
 
     private async Task VarsayilanOtoparkiHazirlaAsync(CancellationToken iptal)
     {
         Sonuc<int> sonuc = await parkYerleri.VarsayilanOtoparkiHazirlaAsync(iptal);
-        string mesaj = sonuc switch
-        {
-            Basarili<int>(var adet) => $"Varsayılan otopark {adet} park yeri ile hazırlandı.",
-            Hatali<int>(var neden) => $"İşlem yapılamadı: {neden}",
-            _ => throw new InvalidOperationException("Beklenmeyen sonuç türü."),
-        };
-
-        Console.WriteLine(mesaj);
+        SonucYazdir(
+            sonuc,
+            adet => $"Varsayılan otopark {adet} park yeri ile hazırlandı.",
+            "İşlem yapılamadı");
     }
 
     private async Task ParkYeriEkleAsync(CancellationToken iptal)
@@ -173,39 +167,28 @@ public sealed class Menu(
             bolgeAdi = Console.ReadLine();
         }
 
-        Console.Write("Park yeri numarası (örn. B-01): ");
-        string? numara = Console.ReadLine();
-        if (string.IsNullOrWhiteSpace(numara))
-        {
-            Console.WriteLine("Park yeri numarası boş olamaz.");
+        string? numara = ZorunluMetinOku("Park yeri numarası (örn. B-01): ", "Park yeri numarası boş olamaz.");
+        if (numara is null)
             return;
-        }
 
-        Console.WriteLine("Park yeri tipi: 1) Standart  2) Engelli  3) Elektrikli  4) VIP");
-        Console.Write("Tip seçimi: ");
-        string? tipGirdisi = Console.ReadLine();
-
-        if (!int.TryParse(tipGirdisi, out int tipDegeri) || !Enum.IsDefined((ParkYeriTipi)tipDegeri))
-        {
-            Console.WriteLine("Geçersiz park yeri tipi.");
+        ParkYeriTipi? tip = EnumSec<ParkYeriTipi>(
+            "Park yeri tipi: 1) Standart  2) Engelli  3) Elektrikli  4) VIP",
+            "Tip seçimi: ",
+            "Geçersiz park yeri tipi.");
+        if (tip is null)
             return;
-        }
 
         Sonuc<ParkYeri> sonuc = await parkYerleri.ParkYeriEkleAsync(
             yerNumarasi: numara,
-            tip: (ParkYeriTipi)tipDegeri,
+            tip: tip.Value,
             subeKodu: _aktifSubeKodu,
             bolgeAdi: bolgeAdi,
             iptal: iptal);
 
-        string mesaj = sonuc switch
-        {
-            Basarili<ParkYeri>(var yer) => $"Eklendi: {yer.SubeKodu} / {yer.BolgeAdi} / {yer.YerNumarasi} ({yer.Tip})",
-            Hatali<ParkYeri>(var neden) => $"Eklenemedi: {neden}",
-            _ => throw new InvalidOperationException("Beklenmeyen sonuç türü."),
-        };
-
-        Console.WriteLine(mesaj);
+        SonucYazdir(
+            sonuc,
+            yer => $"Eklendi: {yer.SubeKodu} / {yer.BolgeAdi} / {yer.YerNumarasi} ({yer.Tip})",
+            "Eklenemedi");
     }
 
     private async Task DolulukDurumuGosterAsync(CancellationToken iptal)
@@ -237,64 +220,46 @@ public sealed class Menu(
 
     private async Task AracGirisiYapAsync(CancellationToken iptal)
     {
-        Console.Write("Plaka (örn. 03 ABC 123): ");
-        string? plaka = Console.ReadLine();
-        if (string.IsNullOrWhiteSpace(plaka))
-        {
-            Console.WriteLine("Plaka boş olamaz.");
+        string? plaka = ZorunluMetinOku("Plaka (örn. 03 ABC 123): ", "Plaka boş olamaz.");
+        if (plaka is null)
             return;
-        }
 
-        Console.WriteLine("Araç tipi: 1) Otomobil  2) SUV  3) Motosiklet  4) Engelli  5) Elektrikli");
-        Console.Write("Tip seçimi: ");
-        string? tipGirdisi = Console.ReadLine();
-
-        if (!int.TryParse(tipGirdisi, out int tipDegeri) || !Enum.IsDefined((AracTipi)tipDegeri))
-        {
-            Console.WriteLine("Geçersiz araç tipi.");
+        AracTipi? aracTipi = EnumSec<AracTipi>(
+            "Araç tipi: 1) Otomobil  2) SUV  3) Motosiklet  4) Engelli  5) Elektrikli",
+            "Tip seçimi: ",
+            "Geçersiz araç tipi.");
+        if (aracTipi is null)
             return;
-        }
 
         Sonuc<Bilet> sonuc = await biletler.GirisYapAsync(
             plaka: plaka,
-            aracTipi: (AracTipi)tipDegeri,
+            aracTipi: aracTipi.Value,
             subeKodu: _aktifSubeKodu,
             iptal: iptal);
 
-        string mesaj = sonuc switch
-        {
-            Basarili<Bilet>(var b) => $"Giriş onaylandı | Bilet: {b.Id.ToString()[..8]} | Şube: {b.SubeKodu} | Plaka: {b.Plaka} | Giriş: {b.GirisZamani.ToLocalTime():HH:mm}",
-            Hatali<Bilet>(var neden) => $"Giriş yapılamadı: {neden}",
-            _ => throw new InvalidOperationException("Beklenmeyen sonuç türü."),
-        };
-
-        Console.WriteLine(mesaj);
+        SonucYazdir(
+            sonuc,
+            b => $"Giriş onaylandı | Bilet: {b.Id.ToString()[..8]} | Şube: {b.SubeKodu} | Plaka: {b.Plaka} | Giriş: {b.GirisZamani.ToLocalTime():HH:mm}",
+            "Giriş yapılamadı");
     }
 
     private async Task AracCikisiYapAsync(CancellationToken iptal)
     {
-        Console.Write("Çıkış yapacak araç plakası: ");
-        string? plaka = Console.ReadLine();
-        if (string.IsNullOrWhiteSpace(plaka))
-        {
-            Console.WriteLine("Plaka boş olamaz.");
+        string? plaka = ZorunluMetinOku("Çıkış yapacak araç plakası: ", "Plaka boş olamaz.");
+        if (plaka is null)
             return;
-        }
 
         string yontemSecenekleri = _ayarlar.AbonelikAktif
             ? "Ödeme yöntemi: 1) Nakit  2) Kredi Kartı  3) HGS/OGS  4) Abonelik"
             : "Ödeme yöntemi: 1) Nakit  2) Kredi Kartı  3) HGS/OGS";
-        Console.WriteLine(yontemSecenekleri);
-        Console.Write("Yöntem seçimi: ");
-        string? yontemGirdisi = Console.ReadLine();
 
-        if (!int.TryParse(yontemGirdisi, out int yontemDegeri) ||
-            !Enum.IsDefined((OdemeYontemi)yontemDegeri) ||
-            (!_ayarlar.AbonelikAktif && (OdemeYontemi)yontemDegeri == OdemeYontemi.Abonelik))
-        {
-            Console.WriteLine("Geçersiz ödeme yöntemi.");
+        OdemeYontemi? odemeYontemi = EnumSec<OdemeYontemi>(
+            yontemSecenekleri,
+            "Yöntem seçimi: ",
+            "Geçersiz ödeme yöntemi.",
+            secilen => _ayarlar.AbonelikAktif || secilen != OdemeYontemi.Abonelik);
+        if (odemeYontemi is null)
             return;
-        }
 
         Console.Write("Kayıp bilet mi? (E/H): ");
         string? kayipGirdisi = Console.ReadLine();
@@ -302,21 +267,16 @@ public sealed class Menu(
 
         Sonuc<CikisMakbuzu> sonuc = await biletler.CikisYapAsync(
             plaka: plaka,
-            odemeYontemi: (OdemeYontemi)yontemDegeri,
+            odemeYontemi: odemeYontemi.Value,
             kayipBiletMi: kayipBiletMi,
             iptal: iptal);
 
-        string mesaj = sonuc switch
-        {
-            Basarili<CikisMakbuzu>(var m) =>
-                $"Çıkış tamamlandı | Plaka: {m.Bilet.Plaka} | Tutar: {m.Bilet.HesaplananUcret:F2} TL | Yöntem: {m.Odeme.Yontem} | Makbuz: {m.Odeme.MakbuzNo}" +
-                (m.UygulananIndirimOrani > 0m ? $" [ABONELİK İNDİRİMİ: %{m.UygulananIndirimOrani * 100m:F0}]" : string.Empty) +
-                (m.Bilet.KayipBiletMi ? " [KAYIP BİLET]" : string.Empty),
-            Hatali<CikisMakbuzu>(var neden) => $"Çıkış yapılamadı: {neden}",
-            _ => throw new InvalidOperationException("Beklenmeyen sonuç türü."),
-        };
-
-        Console.WriteLine(mesaj);
+        SonucYazdir(
+            sonuc,
+            m => $"Çıkış tamamlandı | Plaka: {m.Bilet.Plaka} | Tutar: {m.Bilet.HesaplananUcret:F2} TL | Yöntem: {m.Odeme.Yontem} | Makbuz: {m.Odeme.MakbuzNo}" +
+                 (m.UygulananIndirimOrani > 0m ? $" [ABONELİK İNDİRİMİ: %{m.UygulananIndirimOrani * 100m:F0}]" : string.Empty) +
+                 (m.Bilet.KayipBiletMi ? " [KAYIP BİLET]" : string.Empty),
+            "Çıkış yapılamadı");
     }
 
     private async Task AktifBiletleriListeleAsync(CancellationToken iptal)
@@ -348,23 +308,17 @@ public sealed class Menu(
 
     private async Task OdemeIadesiYapAsync(CancellationToken iptal)
     {
-        Console.Write("İade edilecek makbuz numarası (örn. MKB-20261215-XXXXXXXX): ");
-        string? makbuzNo = Console.ReadLine();
-        if (string.IsNullOrWhiteSpace(makbuzNo))
-        {
-            Console.WriteLine("Makbuz numarası boş olamaz.");
+        string? makbuzNo = ZorunluMetinOku(
+            "İade edilecek makbuz numarası (örn. MKB-20261215-XXXXXXXX): ",
+            "Makbuz numarası boş olamaz.");
+        if (makbuzNo is null)
             return;
-        }
 
         Sonuc<Odeme> sonuc = await odemeler.IadeYapAsync(makbuzNo, iptal);
-        string mesaj = sonuc switch
-        {
-            Basarili<Odeme>(var o) => $"İade tamamlandı | Makbuz: {o.MakbuzNo} | Plaka: {o.Plaka} | Tutar: {o.Tutar:F2} TL",
-            Hatali<Odeme>(var neden) => $"İade yapılamadı: {neden}",
-            _ => throw new InvalidOperationException("Beklenmeyen sonuç türü."),
-        };
-
-        Console.WriteLine(mesaj);
+        SonucYazdir(
+            sonuc,
+            o => $"İade tamamlandı | Makbuz: {o.MakbuzNo} | Plaka: {o.Plaka} | Tutar: {o.Tutar:F2} TL",
+            "İade yapılamadı");
     }
 
     private async Task OdemeYontemiRaporuGosterAsync(CancellationToken iptal)
@@ -407,91 +361,58 @@ public sealed class Menu(
 
     private async Task AnlikUcretSorgulaAsync(CancellationToken iptal)
     {
-        Console.Write("Sorgulanacak araç plakası: ");
-        string? plaka = Console.ReadLine();
-        if (string.IsNullOrWhiteSpace(plaka))
-        {
-            Console.WriteLine("Plaka boş olamaz.");
+        string? plaka = ZorunluMetinOku("Sorgulanacak araç plakası: ", "Plaka boş olamaz.");
+        if (plaka is null)
             return;
-        }
 
         Sonuc<AnlikUcretOzeti> sonuc = await biletler.AnlikUcretSorgulaAsync(plaka, iptal);
-        string mesaj = sonuc switch
-        {
-            Basarili<AnlikUcretOzeti>(var o) =>
-                $"Plaka: {o.Plaka} ({o.AracTipi}) | Şube: {o.SubeKodu} | Süre: {o.GecenDakika:F1} dk | Anlık Tahmini Ücret: {o.TahminiUcret:F2} TL" +
-                (o.AktifAbonelikPlani is { } plan ? $" | Abonelik: {plan} (%{o.AbonelikIndirimOrani * 100m:F0} indirim)" : string.Empty),
-            Hatali<AnlikUcretOzeti>(var neden) => $"Sorgulanamadı: {neden}",
-            _ => throw new InvalidOperationException("Beklenmeyen sonuç türü."),
-        };
-
-        Console.WriteLine(mesaj);
+        SonucYazdir(
+            sonuc,
+            o => $"Plaka: {o.Plaka} ({o.AracTipi}) | Şube: {o.SubeKodu} | Süre: {o.GecenDakika:F1} dk | Anlık Tahmini Ücret: {o.TahminiUcret:F2} TL" +
+                 (o.AktifAbonelikPlani is { } plan ? $" | Abonelik: {plan} (%{o.AbonelikIndirimOrani * 100m:F0} indirim)" : string.Empty),
+            "Sorgulanamadı");
     }
 
     private async Task AbonelikOlusturAsync(CancellationToken iptal)
     {
-        Console.Write("Abone araç plakası: ");
-        string? plaka = Console.ReadLine();
-        if (string.IsNullOrWhiteSpace(plaka))
-        {
-            Console.WriteLine("Plaka boş olamaz.");
+        string? plaka = ZorunluMetinOku("Abone araç plakası: ", "Plaka boş olamaz.");
+        if (plaka is null)
             return;
-        }
 
-        Console.Write("Müşteri adı soyadı: ");
-        string? musteri = Console.ReadLine();
-        if (string.IsNullOrWhiteSpace(musteri))
-        {
-            Console.WriteLine("Müşteri adı boş olamaz.");
+        string? musteri = ZorunluMetinOku("Müşteri adı soyadı: ", "Müşteri adı boş olamaz.");
+        if (musteri is null)
             return;
-        }
 
-        Console.WriteLine("Abonelik planı: 1) Aylık (%50 indirim)  2) Yıllık (%75 indirim)  3) VIP (%100 ücretsiz)");
-        Console.Write("Plan seçimi: ");
-        string? planGirdisi = Console.ReadLine();
-
-        if (!int.TryParse(planGirdisi, out int planDegeri) || !Enum.IsDefined((AbonelikPlani)planDegeri))
-        {
-            Console.WriteLine("Geçersiz abonelik planı.");
+        AbonelikPlani? plan = EnumSec<AbonelikPlani>(
+            "Abonelik planı: 1) Aylık (%50 indirim)  2) Yıllık (%75 indirim)  3) VIP (%100 ücretsiz)",
+            "Plan seçimi: ",
+            "Geçersiz abonelik planı.");
+        if (plan is null)
             return;
-        }
 
         Sonuc<Abonelik> sonuc = await abonelikler.AbonelikOlusturAsync(
             plaka: plaka,
             musteriAdi: musteri,
-            plan: (AbonelikPlani)planDegeri,
+            plan: plan.Value,
             iptal: iptal);
 
-        string mesaj = sonuc switch
-        {
-            Basarili<Abonelik>(var a) =>
-                $"Abonelik tanımlandı | Plaka: {a.Plaka} | Müşteri: {a.MusteriAdi} | Plan: {a.Plan} (%{a.IndirimOrani * 100m:F0}) | Bitiş: {a.BitisTarihi.ToLocalTime():dd.MM.yyyy}",
-            Hatali<Abonelik>(var neden) => $"Abonelik tanımlanamadı: {neden}",
-            _ => throw new InvalidOperationException("Beklenmeyen sonuç türü."),
-        };
-
-        Console.WriteLine(mesaj);
+        SonucYazdir(
+            sonuc,
+            a => $"Abonelik tanımlandı | Plaka: {a.Plaka} | Müşteri: {a.MusteriAdi} | Plan: {a.Plan} (%{a.IndirimOrani * 100m:F0}) | Bitiş: {a.BitisTarihi.ToLocalTime():dd.MM.yyyy}",
+            "Abonelik tanımlanamadı");
     }
 
     private async Task AbonelikIptalEtAsync(CancellationToken iptal)
     {
-        Console.Write("İptal edilecek abone plakası: ");
-        string? plaka = Console.ReadLine();
-        if (string.IsNullOrWhiteSpace(plaka))
-        {
-            Console.WriteLine("Plaka boş olamaz.");
+        string? plaka = ZorunluMetinOku("İptal edilecek abone plakası: ", "Plaka boş olamaz.");
+        if (plaka is null)
             return;
-        }
 
         Sonuc<Abonelik> sonuc = await abonelikler.AbonelikIptalEtAsync(plaka, iptal);
-        string mesaj = sonuc switch
-        {
-            Basarili<Abonelik>(var a) => $"Abonelik iptal edildi | Plaka: {a.Plaka} ({a.Plan})",
-            Hatali<Abonelik>(var neden) => $"İptal yapılamadı: {neden}",
-            _ => throw new InvalidOperationException("Beklenmeyen sonuç türü."),
-        };
-
-        Console.WriteLine(mesaj);
+        SonucYazdir(
+            sonuc,
+            a => $"Abonelik iptal edildi | Plaka: {a.Plaka} ({a.Plan})",
+            "İptal yapılamadı");
     }
 
     private async Task AbonelikleriListeleAsync(CancellationToken iptal)
@@ -511,5 +432,60 @@ public sealed class Menu(
             Console.WriteLine(
                 $"  {a.Plaka} | {a.MusteriAdi} | {a.Plan} (%{a.IndirimOrani * 100m:F0}) | Bitiş: {a.BitisTarihi.ToLocalTime():dd.MM.yyyy}");
         }
+    }
+
+    private static string? ZorunluMetinOku(string istem, string bosHataMesaji)
+    {
+        Console.Write(istem);
+        string? girdi = Console.ReadLine();
+        if (string.IsNullOrWhiteSpace(girdi))
+        {
+            Console.WriteLine(bosHataMesaji);
+            return null;
+        }
+
+        return girdi.Trim();
+    }
+
+    private static TEnum? EnumSec<TEnum>(
+        string secenekSatiri,
+        string istem,
+        string gecersizMesaji,
+        Func<TEnum, bool>? ekKosul = null)
+        where TEnum : struct, Enum
+    {
+        Console.WriteLine(secenekSatiri);
+        Console.Write(istem);
+        string? girdi = Console.ReadLine();
+
+        if (!int.TryParse(girdi, out int sayisalDeger))
+        {
+            Console.WriteLine(gecersizMesaji);
+            return null;
+        }
+
+        TEnum secilen = (TEnum)Enum.ToObject(typeof(TEnum), sayisalDeger);
+        if (!Enum.IsDefined(secilen) || (ekKosul is not null && !ekKosul(secilen)))
+        {
+            Console.WriteLine(gecersizMesaji);
+            return null;
+        }
+
+        return secilen;
+    }
+
+    private static void SonucYazdir<T>(
+        Sonuc<T> sonuc,
+        Func<T, string> basariliBicim,
+        string hataOnEki)
+    {
+        string mesaj = sonuc switch
+        {
+            Basarili<T>(var deger) => basariliBicim(deger),
+            Hatali<T>(var neden) => $"{hataOnEki}: {neden}",
+            _ => throw new InvalidOperationException("Beklenmeyen sonuç türü."),
+        };
+
+        Console.WriteLine(mesaj);
     }
 }
