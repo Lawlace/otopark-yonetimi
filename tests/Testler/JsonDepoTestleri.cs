@@ -18,7 +18,7 @@ public sealed class JsonDepoTestleri : IDisposable
     [Fact]
     public async Task Dosya_yokken_bos_liste_doner()
     {
-        var depo = DepoKur();
+        using var depo = DepoKur();
 
         var kayitlar = await depo.OkuAsync();
 
@@ -28,7 +28,7 @@ public sealed class JsonDepoTestleri : IDisposable
     [Fact]
     public async Task Yazilan_kayitlar_ayni_sirayla_geri_okunur()
     {
-        var depo = DepoKur();
+        using var depo = DepoKur();
         OrnekKayit[] yazilan = [new("Çalıkuşu", 1), new("Huzur", 2)];
 
         await depo.YazAsync(yazilan);
@@ -40,7 +40,7 @@ public sealed class JsonDepoTestleri : IDisposable
     [Fact]
     public async Task Turkce_karakterler_dosyada_oldugu_gibi_durur()
     {
-        var depo = DepoKur();
+        using var depo = DepoKur();
 
         await depo.YazAsync([new OrnekKayit("Işık ğüşöç", 1)]);
         string icerik = await File.ReadAllTextAsync(Path.Combine(_klasor, "OrnekKayit.json"));

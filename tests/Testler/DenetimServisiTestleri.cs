@@ -144,7 +144,7 @@ public class DenetimServisiTestleri
         var ucretlendirme = new UcretlendirmeServisi(ayarlar);
         var odemeServisi = new OdemeServisi(odemeDeposu, saat, NullLogger<OdemeServisi>.Instance, kanal);
         var abonelikServisi = new AbonelikServisi(abonelikDeposu, ayarlar, saat, NullLogger<AbonelikServisi>.Instance, kanal);
-        var biletServisi = new BiletServisi(
+        using var biletServisi = new BiletServisi(
             biletDeposu,
             yerDeposu,
             ucretlendirme,

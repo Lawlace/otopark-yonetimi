@@ -126,12 +126,15 @@ public class ParkYeriServisiTestleri
         ParkYeriServisi doluServis = ServisOlustur(yerler);
 
         DolulukOzeti ozet = await doluServis.DolulukDurumuGetirAsync();
+        DolulukOzeti ozet2 = await doluServis.DolulukDurumuGetirAsync();
 
         Assert.Equal(4, ozet.ToplamYer);
         Assert.Equal(2, ozet.DoluYer);
         Assert.Equal(2, ozet.BosYer);
         Assert.Equal(50.0d, ozet.DolulukOrani);
         Assert.Equal(3, ozet.TipDagilimi.Count);
+        Assert.Equal(ozet, ozet2);
+        Assert.Equal(ozet.GetHashCode(), ozet2.GetHashCode());
     }
 
     [Fact]

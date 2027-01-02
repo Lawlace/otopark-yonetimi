@@ -8,14 +8,27 @@ namespace Testler;
 
 public class BiletServisiTestleri
 {
-    private static (
-        BiletServisi Servis,
-        AbonelikServisi AbonelikServisi,
-        SahteDepo<ParkYeri> YerDeposu,
-        SahteDepo<Bilet> BiletDeposu,
-        SahteDepo<Odeme> OdemeDeposu,
-        SahteSaat Saat)
-        OrtamKur(IEnumerable<ParkYeri>? yerler = null, OtoparkAyarlari? ayarlar = null)
+    private sealed class TestOrtami(
+        BiletServisi servis,
+        AbonelikServisi abonelikServisi,
+        SahteDepo<ParkYeri> yerDeposu,
+        SahteDepo<Odeme> odemeDeposu,
+        SahteSaat saat) : IDisposable
+    {
+        public BiletServisi Servis { get; } = servis;
+
+        public AbonelikServisi AbonelikServisi { get; } = abonelikServisi;
+
+        public SahteDepo<ParkYeri> YerDeposu { get; } = yerDeposu;
+
+        public SahteDepo<Odeme> OdemeDeposu { get; } = odemeDeposu;
+
+        public SahteSaat Saat { get; } = saat;
+
+        public void Dispose() => Servis.Dispose();
+    }
+
+    private static TestOrtami OrtamKur(IEnumerable<ParkYeri>? yerler = null, OtoparkAyarlari? ayarlar = null)
     {
         var yerDeposu = new SahteDepo<ParkYeri>(yerler);
         var biletDeposu = new SahteDepo<Bilet>();
@@ -36,23 +49,23 @@ public class BiletServisiTestleri
             saat,
             NullLogger<BiletServisi>.Instance);
 
-        return (servis, abonelikServisi, yerDeposu, biletDeposu, odemeDeposu, saat);
+        return new TestOrtami(servis, abonelikServisi, yerDeposu, odemeDeposu, saat);
     }
 
     [Fact]
     public async Task Gecerli_arac_girisi_uygun_yeri_doldurur_ve_aktif_bilet_olusturur()
     {
         ParkYeri yer = new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-01", ParkYeriTipi.Standart, false);
-        var (servis, _, yerDeposu, _, _, _) = OrtamKur([yer]);
+        using TestOrtami ortam = OrtamKur([yer]);
 
-        Sonuc<Bilet> sonuc = await servis.GirisYapAsync("  03 abc 123 ", AracTipi.Otomobil);
+        Sonuc<Bilet> sonuc = await ortam.Servis.GirisYapAsync("  03 abc 123 ", AracTipi.Otomobil);
 
         Bilet bilet = Assert.IsType<Basarili<Bilet>>(sonuc).Deger;
         Assert.Equal("03 ABC 123", bilet.Plaka);
         Assert.True(bilet.AktifMi);
         Assert.Equal(yer.Id, bilet.ParkYeriId);
 
-        IReadOnlyList<ParkYeri> guncelYerler = await yerDeposu.OkuAsync();
+        IReadOnlyList<ParkYeri> guncelYerler = await ortam.YerDeposu.OkuAsync();
         Assert.True(guncelYerler[0].DoluMu);
     }
 
@@ -64,10 +77,10 @@ public class BiletServisiTestleri
             new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-01", ParkYeriTipi.Standart, false),
             new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-02", ParkYeriTipi.Standart, false),
         ];
-        var (servis, _, _, _, _, _) = OrtamKur(yerler);
+        using TestOrtami ortam = OrtamKur(yerler);
 
-        _ = await servis.GirisYapAsync("34 XYZ 99", AracTipi.Otomobil);
-        Sonuc<Bilet> ikinci = await servis.GirisYapAsync("34 xyz 99", AracTipi.Otomobil);
+        _ = await ortam.Servis.GirisYapAsync("34 XYZ 99", AracTipi.Otomobil);
+        Sonuc<Bilet> ikinci = await ortam.Servis.GirisYapAsync("34 xyz 99", AracTipi.Otomobil);
 
         var hatali = Assert.IsType<Hatali<Bilet>>(ikinci);
         Assert.Contains("zaten otoparkta", hatali.Neden, StringComparison.OrdinalIgnoreCase);
@@ -77,12 +90,12 @@ public class BiletServisiTestleri
     public async Task Arac_cikisinda_ucret_hesaplanir_odeme_kaydedilir_ve_park_yeri_bosaltilir()
     {
         ParkYeri yer = new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-01", ParkYeriTipi.Standart, false);
-        var (servis, _, yerDeposu, _, odemeDeposu, saat) = OrtamKur([yer]);
+        using TestOrtami ortam = OrtamKur([yer]);
 
-        _ = await servis.GirisYapAsync("03 ABC 01", AracTipi.Otomobil);
-        saat.Ilerlet(TimeSpan.FromMinutes(90)); // 2 saat -> <=4 kademesi (0.95) -> 2 * 50 * 0.95 = 95
+        _ = await ortam.Servis.GirisYapAsync("03 ABC 01", AracTipi.Otomobil);
+        ortam.Saat.Ilerlet(TimeSpan.FromMinutes(90)); // 2 saat -> <=4 kademesi (0.95) -> 2 * 50 * 0.95 = 95
 
-        Sonuc<CikisMakbuzu> cikisSonucu = await servis.CikisYapAsync("03 abc 01", OdemeYontemi.KrediKarti);
+        Sonuc<CikisMakbuzu> cikisSonucu = await ortam.Servis.CikisYapAsync("03 abc 01", OdemeYontemi.KrediKarti);
 
         CikisMakbuzu makbuz = Assert.IsType<Basarili<CikisMakbuzu>>(cikisSonucu).Deger;
         Assert.False(makbuz.Bilet.AktifMi);
@@ -92,10 +105,10 @@ public class BiletServisiTestleri
         Assert.Equal(95m, makbuz.Odeme.Tutar);
         Assert.Equal(OdemeYontemi.KrediKarti, makbuz.Odeme.Yontem);
 
-        IReadOnlyList<ParkYeri> guncelYerler = await yerDeposu.OkuAsync();
+        IReadOnlyList<ParkYeri> guncelYerler = await ortam.YerDeposu.OkuAsync();
         Assert.False(guncelYerler[0].DoluMu);
 
-        IReadOnlyList<Odeme> odemeler = await odemeDeposu.OkuAsync();
+        IReadOnlyList<Odeme> odemeler = await ortam.OdemeDeposu.OkuAsync();
         Assert.Single(odemeler);
     }
 
@@ -103,12 +116,12 @@ public class BiletServisiTestleri
     public async Task Kayip_bilet_cikisinda_tavan_ucret_uygulanir_ve_kayip_isaretlenir()
     {
         ParkYeri yer = new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-01", ParkYeriTipi.Standart, false);
-        var (servis, _, _, _, _, saat) = OrtamKur([yer], new OtoparkAyarlari { KayipBiletUcreti = 500m });
+        using TestOrtami ortam = OrtamKur([yer], new OtoparkAyarlari { KayipBiletUcreti = 500m });
 
-        _ = await servis.GirisYapAsync("03 KYP 01", AracTipi.Otomobil);
-        saat.Ilerlet(TimeSpan.FromMinutes(30));
+        _ = await ortam.Servis.GirisYapAsync("03 KYP 01", AracTipi.Otomobil);
+        ortam.Saat.Ilerlet(TimeSpan.FromMinutes(30));
 
-        Sonuc<CikisMakbuzu> cikisSonucu = await servis.CikisYapAsync("03 KYP 01", OdemeYontemi.Nakit, kayipBiletMi: true);
+        Sonuc<CikisMakbuzu> cikisSonucu = await ortam.Servis.CikisYapAsync("03 KYP 01", OdemeYontemi.Nakit, kayipBiletMi: true);
 
         CikisMakbuzu makbuz = Assert.IsType<Basarili<CikisMakbuzu>>(cikisSonucu).Deger;
         Assert.True(makbuz.Bilet.KayipBiletMi);
@@ -124,21 +137,21 @@ public class BiletServisiTestleri
             new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-01", ParkYeriTipi.Standart, false),
             new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-02", ParkYeriTipi.Standart, false),
         ];
-        var (servis, abonelikServisi, _, _, _, saat) = OrtamKur(
+        using TestOrtami ortam = OrtamKur(
             yerler,
             new OtoparkAyarlari { AbonelikAktif = true, SaatlikUcret = 50m });
 
-        _ = await abonelikServisi.AbonelikOlusturAsync("03 VIP 01", "Ali", AbonelikPlani.Vip);
-        _ = await abonelikServisi.AbonelikOlusturAsync("03 AYL 02", "Ayşe", AbonelikPlani.Aylik);
+        _ = await ortam.AbonelikServisi.AbonelikOlusturAsync("03 VIP 01", "Ali", AbonelikPlani.Vip);
+        _ = await ortam.AbonelikServisi.AbonelikOlusturAsync("03 AYL 02", "Ayşe", AbonelikPlani.Aylik);
 
-        _ = await servis.GirisYapAsync("03 VIP 01", AracTipi.Otomobil);
-        _ = await servis.GirisYapAsync("03 AYL 02", AracTipi.Otomobil);
-        saat.Ilerlet(TimeSpan.FromMinutes(45)); // 1 saat normal ücret = 50 TL
+        _ = await ortam.Servis.GirisYapAsync("03 VIP 01", AracTipi.Otomobil);
+        _ = await ortam.Servis.GirisYapAsync("03 AYL 02", AracTipi.Otomobil);
+        ortam.Saat.Ilerlet(TimeSpan.FromMinutes(45)); // 1 saat normal ücret = 50 TL
 
         CikisMakbuzu vipMakbuz = Assert.IsType<Basarili<CikisMakbuzu>>(
-            await servis.CikisYapAsync("03 VIP 01", OdemeYontemi.Abonelik)).Deger;
+            await ortam.Servis.CikisYapAsync("03 VIP 01", OdemeYontemi.Abonelik)).Deger;
         CikisMakbuzu aylikMakbuz = Assert.IsType<Basarili<CikisMakbuzu>>(
-            await servis.CikisYapAsync("03 AYL 02", OdemeYontemi.KrediKarti)).Deger;
+            await ortam.Servis.CikisYapAsync("03 AYL 02", OdemeYontemi.KrediKarti)).Deger;
 
         Assert.Equal(0m, vipMakbuz.Bilet.HesaplananUcret);
         Assert.Equal(1.00m, vipMakbuz.UygulananIndirimOrani);
@@ -150,15 +163,15 @@ public class BiletServisiTestleri
     public async Task Aktif_aboneligi_olmayan_arac_abonelik_odeme_yontemiyle_cikis_yapamaz()
     {
         ParkYeri yer = new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-01", ParkYeriTipi.Standart, false);
-        var (servis, _, yerDeposu, _, _, saat) = OrtamKur([yer], new OtoparkAyarlari { AbonelikAktif = true });
+        using TestOrtami ortam = OrtamKur([yer], new OtoparkAyarlari { AbonelikAktif = true });
 
-        _ = await servis.GirisYapAsync("03 NORMAL 01", AracTipi.Otomobil);
-        saat.Ilerlet(TimeSpan.FromMinutes(30));
+        _ = await ortam.Servis.GirisYapAsync("03 NORMAL 01", AracTipi.Otomobil);
+        ortam.Saat.Ilerlet(TimeSpan.FromMinutes(30));
 
-        Sonuc<CikisMakbuzu> sonuc = await servis.CikisYapAsync("03 NORMAL 01", OdemeYontemi.Abonelik);
+        Sonuc<CikisMakbuzu> sonuc = await ortam.Servis.CikisYapAsync("03 NORMAL 01", OdemeYontemi.Abonelik);
 
         Assert.IsType<Hatali<CikisMakbuzu>>(sonuc);
-        Assert.True((await yerDeposu.OkuAsync())[0].DoluMu); // park yeri boşaltılmamalı
+        Assert.True((await ortam.YerDeposu.OkuAsync())[0].DoluMu); // park yeri boşaltılmamalı
     }
 
     [Fact]
@@ -166,12 +179,12 @@ public class BiletServisiTestleri
     {
         ParkYeri sube2Yer = new(Guid.NewGuid(), "SUBE-02", "Zemin Kat", "A-01", ParkYeriTipi.Standart, false);
 
-        var (kapaliServis, _, _, _, _, _) = OrtamKur([sube2Yer], new OtoparkAyarlari { CokluSubeAktif = false });
-        Sonuc<Bilet> engellenen = await kapaliServis.GirisYapAsync("03 SUBE 02", AracTipi.Otomobil, subeKodu: "SUBE-02");
+        using TestOrtami kapaliOrtam = OrtamKur([sube2Yer], new OtoparkAyarlari { CokluSubeAktif = false });
+        Sonuc<Bilet> engellenen = await kapaliOrtam.Servis.GirisYapAsync("03 SUBE 02", AracTipi.Otomobil, subeKodu: "SUBE-02");
         Assert.IsType<Hatali<Bilet>>(engellenen);
 
-        var (acikServis, _, _, _, _, _) = OrtamKur([sube2Yer], new OtoparkAyarlari { CokluSubeAktif = true });
-        Sonuc<Bilet> izinli = await acikServis.GirisYapAsync("03 SUBE 02", AracTipi.Otomobil, subeKodu: "SUBE-02");
+        using TestOrtami acikOrtam = OrtamKur([sube2Yer], new OtoparkAyarlari { CokluSubeAktif = true });
+        Sonuc<Bilet> izinli = await acikOrtam.Servis.GirisYapAsync("03 SUBE 02", AracTipi.Otomobil, subeKodu: "SUBE-02");
         Bilet bilet = Assert.IsType<Basarili<Bilet>>(izinli).Deger;
         Assert.Equal("SUBE-02", bilet.SubeKodu);
     }
@@ -179,9 +192,9 @@ public class BiletServisiTestleri
     [Fact]
     public async Task Aktif_bileti_olmayan_plaka_icin_cikis_hatali_doner()
     {
-        var (servis, _, _, _, _, _) = OrtamKur();
+        using TestOrtami ortam = OrtamKur();
 
-        Sonuc<CikisMakbuzu> sonuc = await servis.CikisYapAsync("06 YOK 404");
+        Sonuc<CikisMakbuzu> sonuc = await ortam.Servis.CikisYapAsync("06 YOK 404");
 
         Assert.IsType<Hatali<CikisMakbuzu>>(sonuc);
     }
@@ -194,12 +207,12 @@ public class BiletServisiTestleri
             new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-01", ParkYeriTipi.Standart, true),
             new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-02", ParkYeriTipi.Standart, false),
         ];
-        var (servis, _, _, _, _, _) = OrtamKur(yerler, new OtoparkAyarlari { DolulukUyariYuzdesi = 90 });
+        using TestOrtami ortam = OrtamKur(yerler, new OtoparkAyarlari { DolulukUyariYuzdesi = 90 });
 
         KapasiteDolduOlayi? yakalanan = null;
-        servis.KapasiteDoldu += (_, olay) => yakalanan = olay;
+        ortam.Servis.KapasiteDoldu += (_, olay) => yakalanan = olay;
 
-        Sonuc<Bilet> sonuc = await servis.GirisYapAsync("03 DOLU 100", AracTipi.Otomobil);
+        Sonuc<Bilet> sonuc = await ortam.Servis.GirisYapAsync("03 DOLU 100", AracTipi.Otomobil);
 
         Assert.IsType<Basarili<Bilet>>(sonuc);
         Assert.NotNull(yakalanan);
@@ -216,16 +229,17 @@ public class BiletServisiTestleri
             new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-01", ParkYeriTipi.Standart, false),
             new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-02", ParkYeriTipi.Standart, false),
         ];
-        var (servis, _, _, _, _, saat) = OrtamKur(yerler);
+        using TestOrtami ortam = OrtamKur(yerler);
 
-        _ = await servis.GirisYapAsync("03 OTO 01", AracTipi.Otomobil);
-        _ = await servis.GirisYapAsync("03 SUV 02", AracTipi.Suv);
-        saat.Ilerlet(TimeSpan.FromMinutes(40)); // 1 saat: Otomobil 50 TL, SUV 60 TL
+        _ = await ortam.Servis.GirisYapAsync("03 OTO 01", AracTipi.Otomobil);
+        _ = await ortam.Servis.GirisYapAsync("03 SUV 02", AracTipi.Suv);
+        ortam.Saat.Ilerlet(TimeSpan.FromMinutes(40)); // 1 saat: Otomobil 50 TL, SUV 60 TL
 
-        _ = await servis.CikisYapAsync("03 OTO 01");
-        _ = await servis.CikisYapAsync("03 SUV 02");
+        _ = await ortam.Servis.CikisYapAsync("03 OTO 01");
+        _ = await ortam.Servis.CikisYapAsync("03 SUV 02");
 
-        GunlukCiroOzeti rapor = await servis.GunlukCiroRaporuGetirAsync(new DateOnly(2026, 12, 10));
+        GunlukCiroOzeti rapor = await ortam.Servis.GunlukCiroRaporuGetirAsync(new DateOnly(2026, 12, 10));
+        GunlukCiroOzeti rapor2 = await ortam.Servis.GunlukCiroRaporuGetirAsync(new DateOnly(2026, 12, 10));
 
         Assert.Equal(2, rapor.TamamlananIslemAdedi);
         Assert.Equal(110m, rapor.ToplamCiro);
@@ -233,6 +247,8 @@ public class BiletServisiTestleri
         Assert.Equal(2, rapor.AracTipiDagilimi.Count);
         Assert.Equal(AracTipi.Suv, rapor.AracTipiDagilimi[0].AracTipi);
         Assert.Equal(60m, rapor.AracTipiDagilimi[0].ToplamCiro);
+        Assert.Equal(rapor, rapor2);
+        Assert.Equal(rapor.GetHashCode(), rapor2.GetHashCode());
     }
 
     [Theory]
@@ -240,42 +256,42 @@ public class BiletServisiTestleri
     [InlineData("   ")]
     public async Task Bos_plaka_ile_giris_veya_cikis_istisna_firlatir(string gecersizPlaka)
     {
-        var (servis, _, _, _, _, _) = OrtamKur();
+        using TestOrtami ortam = OrtamKur();
 
-        await Assert.ThrowsAsync<ArgumentException>(() => servis.GirisYapAsync(gecersizPlaka, AracTipi.Otomobil));
-        await Assert.ThrowsAsync<ArgumentException>(() => servis.CikisYapAsync(gecersizPlaka));
+        await Assert.ThrowsAsync<ArgumentException>(() => ortam.Servis.GirisYapAsync(gecersizPlaka, AracTipi.Otomobil));
+        await Assert.ThrowsAsync<ArgumentException>(() => ortam.Servis.CikisYapAsync(gecersizPlaka));
     }
 
     [Fact]
     public async Task Gecersiz_odeme_yontemi_ile_cikis_istisna_firlatir()
     {
-        var (servis, _, _, _, _, _) = OrtamKur();
+        using TestOrtami ortam = OrtamKur();
 
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            servis.CikisYapAsync("03 ABC 01", (OdemeYontemi)99));
+            ortam.Servis.CikisYapAsync("03 ABC 01", (OdemeYontemi)99));
     }
 
     [Fact]
     public async Task Anlik_ucret_sorgulama_bileti_kapatmadan_sure_ve_abonelik_indirimli_tutari_doner()
     {
         ParkYeri yer = new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-01", ParkYeriTipi.Standart, false);
-        var (servis, abonelikServisi, yerDeposu, _, _, saat) = OrtamKur(
+        using TestOrtami ortam = OrtamKur(
             [yer],
             new OtoparkAyarlari { AbonelikAktif = true, SaatlikUcret = 80m });
 
-        _ = await abonelikServisi.AbonelikOlusturAsync("03 SOR 01", "Zeynep", AbonelikPlani.Aylik); // %50 indirim
-        _ = await servis.GirisYapAsync("03 SOR 01", AracTipi.Otomobil);
-        saat.Ilerlet(TimeSpan.FromMinutes(45));
+        _ = await ortam.AbonelikServisi.AbonelikOlusturAsync("03 SOR 01", "Zeynep", AbonelikPlani.Aylik); // %50 indirim
+        _ = await ortam.Servis.GirisYapAsync("03 SOR 01", AracTipi.Otomobil);
+        ortam.Saat.Ilerlet(TimeSpan.FromMinutes(45));
 
-        Sonuc<AnlikUcretOzeti> bulunan = await servis.AnlikUcretSorgulaAsync("03 sor 01");
-        Sonuc<AnlikUcretOzeti> bulunmayan = await servis.AnlikUcretSorgulaAsync("06 YOK 99");
+        Sonuc<AnlikUcretOzeti> bulunan = await ortam.Servis.AnlikUcretSorgulaAsync("03 sor 01");
+        Sonuc<AnlikUcretOzeti> bulunmayan = await ortam.Servis.AnlikUcretSorgulaAsync("06 YOK 99");
 
         AnlikUcretOzeti ozet = Assert.IsType<Basarili<AnlikUcretOzeti>>(bulunan).Deger;
         Assert.Equal("03 SOR 01", ozet.Plaka);
         Assert.Equal(45.0d, ozet.GecenDakika);
         Assert.Equal(40m, ozet.TahminiUcret); // 80 TL * %50 = 40 TL
         Assert.Equal(AbonelikPlani.Aylik, ozet.AktifAbonelikPlani);
-        Assert.True((await yerDeposu.OkuAsync())[0].DoluMu); // park yeri hala dolu
+        Assert.True((await ortam.YerDeposu.OkuAsync())[0].DoluMu); // park yeri hala dolu
         Assert.IsType<Hatali<AnlikUcretOzeti>>(bulunmayan);
     }
 
@@ -321,17 +337,17 @@ public class BiletServisiTestleri
             new(Guid.NewGuid(), "SUBE-01", "Zemin Kat", "A-02", ParkYeriTipi.Standart, false),
             new(Guid.NewGuid(), "SUBE-02", "1. Kat", "B-01", ParkYeriTipi.Standart, false),
         ];
-        var (servis, _, _, _, _, saat) = OrtamKur(yerler, new OtoparkAyarlari { CokluSubeAktif = true });
+        using TestOrtami ortam = OrtamKur(yerler, new OtoparkAyarlari { CokluSubeAktif = true });
 
-        _ = await servis.GirisYapAsync("03 A 01", AracTipi.Otomobil, "SUBE-01");
-        saat.Ilerlet(TimeSpan.FromMinutes(10));
-        _ = await servis.GirisYapAsync("03 A 02", AracTipi.Suv, "SUBE-01");
-        saat.Ilerlet(TimeSpan.FromMinutes(10));
-        _ = await servis.GirisYapAsync("03 B 01", AracTipi.Elektrikli, "SUBE-02");
-        _ = await servis.CikisYapAsync("03 A 01"); // kapatıldı -> aktif listeden düşmeli
+        _ = await ortam.Servis.GirisYapAsync("03 A 01", AracTipi.Otomobil, "SUBE-01");
+        ortam.Saat.Ilerlet(TimeSpan.FromMinutes(10));
+        _ = await ortam.Servis.GirisYapAsync("03 A 02", AracTipi.Suv, "SUBE-01");
+        ortam.Saat.Ilerlet(TimeSpan.FromMinutes(10));
+        _ = await ortam.Servis.GirisYapAsync("03 B 01", AracTipi.Elektrikli, "SUBE-02");
+        _ = await ortam.Servis.CikisYapAsync("03 A 01"); // kapatıldı -> aktif listeden düşmeli
 
-        IReadOnlyList<Bilet> tumAktifler = await servis.AktifBiletleriListeleAsync();
-        IReadOnlyList<Bilet> sube1Aktifler = await servis.AktifBiletleriListeleAsync("sube-01");
+        IReadOnlyList<Bilet> tumAktifler = await ortam.Servis.AktifBiletleriListeleAsync();
+        IReadOnlyList<Bilet> sube1Aktifler = await ortam.Servis.AktifBiletleriListeleAsync("sube-01");
 
         Assert.Equal(["03 A 02", "03 B 01"], tumAktifler.Select(b => b.Plaka));
         Assert.Single(sube1Aktifler);
@@ -341,13 +357,13 @@ public class BiletServisiTestleri
     [Fact]
     public async Task Iptal_edilmis_token_ile_bilet_islemleri_operation_canceled_exception_firlatir()
     {
-        var (servis, _, _, _, _, _) = OrtamKur();
+        using TestOrtami ortam = OrtamKur();
         using var iptalKaynagi = new CancellationTokenSource();
         await iptalKaynagi.CancelAsync();
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            servis.GirisYapAsync("03 IPT 01", AracTipi.Otomobil, iptal: iptalKaynagi.Token));
+            ortam.Servis.GirisYapAsync("03 IPT 01", AracTipi.Otomobil, iptal: iptalKaynagi.Token));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            servis.AktifBiletleriListeleAsync(iptal: iptalKaynagi.Token));
+            ortam.Servis.AktifBiletleriListeleAsync(iptal: iptalKaynagi.Token));
     }
 }
